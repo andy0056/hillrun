@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- Himachali Topi (cap) -->
+  <polygon points="4,20 16,4 28,20" fill="#A52A2A"/>
+  <!-- Green band -->
+  <rect x="6" y="17" width="20" height="3" rx="1" fill="#228B22"/>
+  <!-- Gold dots on band -->
+  <circle cx="10" cy="18.5" r="1" fill="#FFD700"/>
+  <circle cx="16" cy="18.5" r="1" fill="#FFD700"/>
+  <circle cx="22" cy="18.5" r="1" fill="#FFD700"/>
+</svg>

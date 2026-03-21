@@ -1,0 +1,39 @@
+import Phaser from 'phaser';
+import { GROUND_Y, APPLE_SCORE_BONUS, FEATHER_SCORE_BONUS, DHAM_SCORE_BONUS } from '../config';
+
+export type CollectibleType = 'apple' | 'monal-feather' | 'dham-plate';
+
+const COLLECTIBLE_CONFIG: Record<CollectibleType, { textureKey: string; width: number; height: number; points: number }> = {
+  'apple': { textureKey: 'apple', width: 24, height: 26, points: APPLE_SCORE_BONUS },
+  'monal-feather': { textureKey: 'monal-feather', width: 16, height: 24, points: FEATHER_SCORE_BONUS },
+  'dham-plate': { textureKey: 'dham-plate', width: 28, height: 24, points: DHAM_SCORE_BONUS },
+};
+
+const COLLECTIBLE_TYPES: CollectibleType[] = ['apple', 'apple', 'apple', 'monal-feather', 'monal-feather', 'dham-plate'];
+
+export class Collectible extends Phaser.Physics.Arcade.Sprite {
+  collectibleType: CollectibleType;
+  pointValue: number;
+
+  constructor(scene: Phaser.Scene, x: number, type?: CollectibleType) {
+    const chosenType = type || Phaser.Utils.Array.GetRandom(COLLECTIBLE_TYPES);
+    const config = COLLECTIBLE_CONFIG[chosenType];
+    const y = GROUND_Y - Phaser.Math.Between(40, 80);
+    super(scene, x, y, config.textureKey);
+
+    this.collectibleType = chosenType;
+    this.pointValue = config.points;
+
+    scene.add.existing(this);
+    scene.physics.add.existing(this);
+
+    const body = this.body as Phaser.Physics.Arcade.Body;
+    body.setAllowGravity(false);
+    body.setImmovable(true);
+    body.setSize(config.width, config.height);
+  }
+
+  setSpeed(speed: number): void {
+    (this.body as Phaser.Physics.Arcade.Body).setVelocityX(-speed);
+  }
+}

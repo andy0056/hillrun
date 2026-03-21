@@ -1,0 +1,69 @@
+import Phaser from 'phaser';
+
+// Game dimensions
+export const GAME_WIDTH = 480;
+export const GAME_HEIGHT = 320;
+
+// Physics
+export const GROUND_Y = 260;
+export const GRAVITY = 800;
+export const JUMP_VELOCITY = -400;
+
+// Speed
+export const INITIAL_SPEED = 200;
+export const SPEED_INCREMENT = 0.3;
+export const MAX_SPEED = 500;
+
+// Spawning
+export const OBSTACLE_SPAWN_MIN = 1200;
+export const OBSTACLE_SPAWN_MAX = 2200;
+
+// Minimum gap between obstacles (derived from jump physics)
+// Vulnerability window = 0.462s + 0.1s safety buffer, rounded to 0.6s
+export const MIN_OBSTACLE_GAP_TIME = 1.2;
+export const MIN_SPAWN_INTERVAL = 1200;
+export const APPLE_SPAWN_MIN = 2000;
+export const APPLE_SPAWN_MAX = 4000;
+
+// Scoring
+export const APPLE_SCORE_BONUS = 50;
+export const FEATHER_SCORE_BONUS = 75;
+export const DHAM_SCORE_BONUS = 100;
+
+// Speed milestones
+export const SPEED_MILESTONE_INTERVAL = 100;
+
+// Combo system
+export const COMBO_TIMEOUT = 3000;       // ms before combo resets
+export const COMBO_MAX_MULTIPLIER = 5;
+
+// Shield power-up
+export const SHIELD_DURATION = 8000;     // ms
+export const POWERUP_SPAWN_MIN = 20000;  // ms
+export const POWERUP_SPAWN_MAX = 30000;  // ms
+
+// Zone system (score thresholds)
+export const ZONE_2_THRESHOLD = 1000;    // Shimla Ridge
+export const ZONE_3_THRESHOLD = 2500;    // Spiti Valley
+
+export function createGameConfig(scenes: Phaser.Types.Scenes.SceneType[]): Phaser.Types.Core.GameConfig {
+  return {
+    type: Phaser.AUTO,
+    parent: 'game-container',
+    width: GAME_WIDTH,
+    height: GAME_HEIGHT,
+    backgroundColor: '#87CEEB',
+    scale: {
+      mode: Phaser.Scale.FIT,
+      autoCenter: Phaser.Scale.CENTER_BOTH,
+    },
+    physics: {
+      default: 'arcade',
+      arcade: {
+        gravity: { x: 0, y: GRAVITY },
+        debug: false,
+      },
+    },
+    scene: scenes,
+  };
+}
