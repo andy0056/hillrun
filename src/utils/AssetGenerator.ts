@@ -277,53 +277,55 @@ export class AssetGenerator {
   }
 
   private static generateMountainsFar(scene: Phaser.Scene): void {
-    const w = 960;
-    const h = 120;
+    const w = 2 * GAME_WIDTH;
+    const h = 200;
     const g = this.gfx(scene);
     g.fillStyle(0x7B8FA1);
     // Draw mountain peaks
-    const peaks = [80, 200, 320, 440, 560, 680, 800, 920];
+    const peakCount = 8;
+    const peaks = Array.from({ length: peakCount }, (_, i) => Math.floor((i + 0.5) * w / peakCount));
     for (const px of peaks) {
-      const peakH = 40 + Math.random() * 60;
-      g.fillTriangle(px - 60, h, px, h - peakH, px + 60, h);
+      const peakH = 70 + Math.random() * 100;
+      g.fillTriangle(px - 80, h, px, h - peakH, px + 80, h);
     }
     // Snow caps
     g.fillStyle(0xE8E8E8);
     for (const px of peaks) {
-      const peakH = 40 + Math.random() * 60;
-      g.fillTriangle(px - 15, h - peakH + 20, px, h - peakH, px + 15, h - peakH + 20);
+      const peakH = 70 + Math.random() * 100;
+      g.fillTriangle(px - 20, h - peakH + 25, px, h - peakH, px + 20, h - peakH + 25);
     }
     g.generateTexture('mountains-far', w, h);
     g.destroy();
   }
 
   private static generateMountainsNear(scene: Phaser.Scene): void {
-    const w = 960;
-    const h = 100;
+    const w = 2 * GAME_WIDTH;
+    const h = 160;
     const g = this.gfx(scene);
     g.fillStyle(0x4A7C59);
-    const peaks = [60, 160, 280, 380, 500, 620, 740, 860];
+    const peakCount = 8;
+    const peaks = Array.from({ length: peakCount }, (_, i) => Math.floor((i + 0.5) * w / peakCount));
     for (const px of peaks) {
-      const peakH = 30 + Math.random() * 50;
-      g.fillTriangle(px - 50, h, px, h - peakH, px + 50, h);
+      const peakH = 50 + Math.random() * 80;
+      g.fillTriangle(px - 65, h, px, h - peakH, px + 65, h);
     }
     g.generateTexture('mountains-near', w, h);
     g.destroy();
   }
 
   private static generateTrees(scene: Phaser.Scene): void {
-    const w = 960;
-    const h = 80;
+    const w = 2 * GAME_WIDTH;
+    const h = 120;
     const g = this.gfx(scene);
     for (let i = 0; i < 16; i++) {
-      const tx = 30 + i * 60;
+      const tx = 22 + i * Math.floor(w / 16);
       // Trunk
       g.fillStyle(0x5C3A1E);
-      g.fillRect(tx - 2, h - 25, 4, 25);
+      g.fillRect(tx - 2, h - 35, 4, 35);
       // Foliage (pine tree shape)
       g.fillStyle(0x2D5A27);
-      g.fillTriangle(tx - 12, h - 20, tx, h - 50, tx + 12, h - 20);
-      g.fillTriangle(tx - 10, h - 35, tx, h - 58, tx + 10, h - 35);
+      g.fillTriangle(tx - 16, h - 28, tx, h - 70, tx + 16, h - 28);
+      g.fillTriangle(tx - 13, h - 50, tx, h - 85, tx + 13, h - 50);
     }
     g.generateTexture('trees', w, h);
     g.destroy();
@@ -543,58 +545,61 @@ export class AssetGenerator {
   // === ZONE 2: SHIMLA ===
 
   private static generateMountainsFarShimla(scene: Phaser.Scene): void {
-    const w = 960; const h = 120;
+    const w = 2 * GAME_WIDTH; const h = 200;
     const g = this.gfx(scene);
     g.fillStyle(0x5B7B99); // Bluer mountains
-    const peaks = [80, 200, 320, 440, 560, 680, 800, 920];
+    const peakCount = 8;
+    const peaks = Array.from({ length: peakCount }, (_, i) => Math.floor((i + 0.5) * w / peakCount));
     for (const px of peaks) {
-      const peakH = 50 + Math.random() * 55;
-      g.fillTriangle(px - 55, h, px, h - peakH, px + 55, h);
+      const peakH = 80 + Math.random() * 90;
+      g.fillTriangle(px - 70, h, px, h - peakH, px + 70, h);
     }
     // Snow caps
     g.fillStyle(0xE8E8E8);
     for (const px of peaks) {
-      const peakH = 50 + Math.random() * 55;
-      g.fillTriangle(px - 12, h - peakH + 18, px, h - peakH, px + 12, h - peakH + 18);
+      const peakH = 80 + Math.random() * 90;
+      g.fillTriangle(px - 16, h - peakH + 22, px, h - peakH, px + 16, h - peakH + 22);
     }
     // Shimla building silhouettes
     g.fillStyle(0x4A6680);
-    g.fillRect(150, h - 30, 12, 30);
-    g.fillRect(160, h - 22, 10, 22);
-    g.fillRect(400, h - 28, 14, 28);
-    g.fillRect(650, h - 24, 10, 24);
-    g.fillRect(660, h - 32, 12, 32);
+    g.fillRect(120, h - 40, 14, 40);
+    g.fillRect(132, h - 30, 12, 30);
+    g.fillRect(320, h - 36, 16, 36);
+    g.fillRect(500, h - 32, 12, 32);
+    g.fillRect(512, h - 42, 14, 42);
     // Church spire
-    g.fillTriangle(155, h - 30, 156, h - 40, 157, h - 30);
+    g.fillTriangle(126, h - 40, 127, h - 52, 128, h - 40);
     g.generateTexture('mountains-far-shimla', w, h);
     g.destroy();
   }
 
   private static generateMountainsNearShimla(scene: Phaser.Scene): void {
-    const w = 960; const h = 100;
+    const w = 2 * GAME_WIDTH; const h = 160;
     const g = this.gfx(scene);
     g.fillStyle(0x3A6B49); // Darker green (deodar forests)
-    const peaks = [60, 160, 280, 380, 500, 620, 740, 860];
+    const peakCount = 8;
+    const peaks = Array.from({ length: peakCount }, (_, i) => Math.floor((i + 0.5) * w / peakCount));
     for (const px of peaks) {
-      const peakH = 35 + Math.random() * 45;
-      g.fillTriangle(px - 45, h, px, h - peakH, px + 45, h);
+      const peakH = 55 + Math.random() * 75;
+      g.fillTriangle(px - 60, h, px, h - peakH, px + 60, h);
     }
     g.generateTexture('mountains-near-shimla', w, h);
     g.destroy();
   }
 
   private static generateTreesShimla(scene: Phaser.Scene): void {
-    const w = 960; const h = 80;
+    const w = 2 * GAME_WIDTH; const h = 120;
     const g = this.gfx(scene);
-    for (let i = 0; i < 20; i++) {
-      const tx = 24 + i * 48;
+    const treeCount = 16;
+    for (let i = 0; i < treeCount; i++) {
+      const tx = 22 + i * Math.floor(w / treeCount);
       // Deodar trees — taller, denser
       g.fillStyle(0x4A3520);
-      g.fillRect(tx - 2, h - 30, 4, 30);
+      g.fillRect(tx - 2, h - 40, 4, 40);
       g.fillStyle(0x1A4A20); // darker green
-      g.fillTriangle(tx - 14, h - 22, tx, h - 55, tx + 14, h - 22);
-      g.fillTriangle(tx - 12, h - 38, tx, h - 65, tx + 12, h - 38);
-      g.fillTriangle(tx - 8, h - 50, tx, h - 70, tx + 8, h - 50);
+      g.fillTriangle(tx - 18, h - 30, tx, h - 75, tx + 18, h - 30);
+      g.fillTriangle(tx - 15, h - 52, tx, h - 90, tx + 15, h - 52);
+      g.fillTriangle(tx - 10, h - 70, tx, h - 100, tx + 10, h - 70);
     }
     g.generateTexture('trees-shimla', w, h);
     g.destroy();
@@ -617,66 +622,68 @@ export class AssetGenerator {
   // === ZONE 3: SPITI ===
 
   private static generateMountainsFarSpiti(scene: Phaser.Scene): void {
-    const w = 960; const h = 120;
+    const w = 2 * GAME_WIDTH; const h = 200;
     const g = this.gfx(scene);
     g.fillStyle(0x8B7D6B); // Barren brown/tan
-    const peaks = [80, 200, 320, 440, 560, 680, 800, 920];
+    const peakCount = 8;
+    const peaks = Array.from({ length: peakCount }, (_, i) => Math.floor((i + 0.5) * w / peakCount));
     for (const px of peaks) {
-      const peakH = 55 + Math.random() * 50;
-      g.fillTriangle(px - 65, h, px, h - peakH, px + 65, h);
+      const peakH = 90 + Math.random() * 80;
+      g.fillTriangle(px - 85, h, px, h - peakH, px + 85, h);
     }
     // Prominent snow caps
     g.fillStyle(0xF0F0F0);
     for (const px of peaks) {
-      const peakH = 55 + Math.random() * 50;
-      g.fillTriangle(px - 20, h - peakH + 22, px, h - peakH, px + 20, h - peakH + 22);
+      const peakH = 90 + Math.random() * 80;
+      g.fillTriangle(px - 25, h - peakH + 28, px, h - peakH, px + 25, h - peakH + 28);
     }
     g.generateTexture('mountains-far-spiti', w, h);
     g.destroy();
   }
 
   private static generateMountainsNearSpiti(scene: Phaser.Scene): void {
-    const w = 960; const h = 100;
+    const w = 2 * GAME_WIDTH; const h = 160;
     const g = this.gfx(scene);
     g.fillStyle(0x9B8B6B); // Sandy desert hills
-    const peaks = [60, 160, 280, 380, 500, 620, 740, 860];
+    const peakCount = 8;
+    const peaks = Array.from({ length: peakCount }, (_, i) => Math.floor((i + 0.5) * w / peakCount));
     for (const px of peaks) {
-      const peakH = 30 + Math.random() * 40;
-      g.fillTriangle(px - 50, h, px, h - peakH, px + 50, h);
+      const peakH = 50 + Math.random() * 70;
+      g.fillTriangle(px - 65, h, px, h - peakH, px + 65, h);
     }
     // Rocky texture — darker patches
     g.fillStyle(0x7A6B5B);
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 12; i++) {
       const rx = Math.random() * w;
-      const ry = h - 15 + Math.random() * 10;
-      g.fillCircle(rx, ry, 3 + Math.random() * 4);
+      const ry = h - 20 + Math.random() * 15;
+      g.fillCircle(rx, ry, 3 + Math.random() * 5);
     }
     g.generateTexture('mountains-near-spiti', w, h);
     g.destroy();
   }
 
   private static generateTreesSpiti(scene: Phaser.Scene): void {
-    const w = 960; const h = 80;
+    const w = 2 * GAME_WIDTH; const h = 120;
     const g = this.gfx(scene);
     // Sparse scrubby vegetation — just a few small bushes
-    for (let i = 0; i < 6; i++) {
-      const tx = 80 + i * 160;
+    for (let i = 0; i < 8; i++) {
+      const tx = 45 + i * Math.floor(w / 8);
       g.fillStyle(0x6B7B3A); // olive/dry green
-      g.fillEllipse(tx, h - 8, 16, 10);
+      g.fillEllipse(tx, h - 12, 20, 14);
       g.fillStyle(0x5A6B30);
-      g.fillEllipse(tx + 8, h - 6, 10, 8);
+      g.fillEllipse(tx + 10, h - 10, 14, 10);
     }
     // Prayer flags between poles (Spiti element)
     for (let i = 0; i < 3; i++) {
-      const px = 60 + i * 300;
+      const px = 40 + i * Math.floor(w / 3);
       g.fillStyle(0x8B7355);
-      g.fillRect(px, h - 40, 2, 40);
-      g.fillRect(px + 40, h - 40, 2, 40);
+      g.fillRect(px, h - 60, 2, 60);
+      g.fillRect(px + 50, h - 60, 2, 60);
       // Flags (5 colors: blue, white, red, green, yellow)
       const colors = [0x4169E1, 0xFFFFFF, 0xCC2222, 0x228B22, 0xFFD700];
       for (let f = 0; f < 5; f++) {
         g.fillStyle(colors[f]);
-        g.fillRect(px + 4 + f * 7, h - 38 + f * 2, 6, 6);
+        g.fillRect(px + 5 + f * 9, h - 58 + f * 3, 7, 8);
       }
     }
     g.generateTexture('trees-spiti', w, h);

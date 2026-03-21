@@ -1,11 +1,11 @@
 import Phaser from 'phaser';
 
-// Game dimensions
-export const GAME_WIDTH = 480;
-export const GAME_HEIGHT = 320;
+// Game dimensions (portrait mobile-first)
+export const GAME_WIDTH = 360;
+export const GAME_HEIGHT = 640;
 
 // Physics
-export const GROUND_Y = 260;
+export const GROUND_Y = 500;
 export const GRAVITY = 800;
 export const JUMP_VELOCITY = -400;
 

@@ -17,11 +17,11 @@ export class GameOverScene extends Phaser.Scene {
     this.add.tileSprite(0, GAME_HEIGHT - 8, GAME_WIDTH, 8, 'kullu-border').setOrigin(0, 0).setAlpha(0.7);
 
     // Dead runner sprite
-    this.add.sprite(GAME_WIDTH / 2 - 100, 55, 'runner-dead').setScale(1.1).setTint(0xFF6666).setAlpha(0.8);
+    this.add.sprite(GAME_WIDTH / 2 - 100, 130, 'runner-dead').setScale(1.2).setTint(0xFF6666).setAlpha(0.8);
 
     // Game Over title
-    this.add.text(GAME_WIDTH / 2, 50, 'GAME OVER', {
-      fontSize: '34px',
+    this.add.text(GAME_WIDTH / 2, 120, 'GAME OVER', {
+      fontSize: '36px',
       fontFamily: 'Arial Black, Arial',
       color: '#FF4444',
       stroke: '#000000',
@@ -29,11 +29,11 @@ export class GameOverScene extends Phaser.Scene {
     }).setOrigin(0.5);
 
     // Kullu divider
-    this.add.tileSprite(GAME_WIDTH / 2 - 80, 78, 160, 6, 'kullu-border').setOrigin(0, 0).setAlpha(0.5);
+    this.add.tileSprite(GAME_WIDTH / 2 - 80, 170, 160, 6, 'kullu-border').setOrigin(0, 0).setAlpha(0.5);
 
     // Score
-    this.add.text(GAME_WIDTH / 2, 108, `Score: ${data.score}`, {
-      fontSize: '26px',
+    this.add.text(GAME_WIDTH / 2, 230, `Score: ${data.score}`, {
+      fontSize: '28px',
       fontFamily: 'Arial Black, Arial',
       color: '#FFFFFF',
       stroke: '#000000',
@@ -45,8 +45,8 @@ export class GameOverScene extends Phaser.Scene {
     const isNewBest = data.score >= best && data.score > 0;
 
     if (isNewBest) {
-      const newBestText = this.add.text(GAME_WIDTH / 2, 140, '🏆 NEW BEST! 🏆', {
-        fontSize: '16px',
+      const newBestText = this.add.text(GAME_WIDTH / 2, 290, '🏆 NEW BEST! 🏆', {
+        fontSize: '18px',
         fontFamily: 'Arial Black, Arial',
         color: '#FFD700',
         stroke: '#000000',
@@ -64,23 +64,23 @@ export class GameOverScene extends Phaser.Scene {
         ease: 'Sine.easeInOut',
       });
     } else {
-      this.add.text(GAME_WIDTH / 2, 140, `Best: ${best}`, {
-        fontSize: '15px',
+      this.add.text(GAME_WIDTH / 2, 290, `Best: ${best}`, {
+        fontSize: '16px',
         fontFamily: 'Arial',
         color: '#CCCCCC',
       }).setOrigin(0.5);
     }
 
     // Kullu divider
-    this.add.tileSprite(GAME_WIDTH / 2 - 80, 162, 160, 6, 'kullu-border').setOrigin(0, 0).setAlpha(0.5);
+    this.add.tileSprite(GAME_WIDTH / 2 - 80, 330, 160, 6, 'kullu-border').setOrigin(0, 0).setAlpha(0.5);
 
     // Play Again button with shadow
-    this.add.rectangle(GAME_WIDTH / 2 + 2, 202, 164, 48, 0x1A3D6E, 0.4);
-    const btn = this.add.rectangle(GAME_WIDTH / 2, 200, 164, 48, 0x2B5EA7, 1)
+    this.add.rectangle(GAME_WIDTH / 2 + 2, 412, 180, 54, 0x1A3D6E, 0.4);
+    const btn = this.add.rectangle(GAME_WIDTH / 2, 410, 180, 54, 0x2B5EA7, 1)
       .setInteractive({ useHandCursor: true });
-    this.add.rectangle(GAME_WIDTH / 2, 200, 166, 50, 0xFFFFFF, 0.2);
-    const btnText = this.add.text(GAME_WIDTH / 2, 200, '▶  PLAY AGAIN', {
-      fontSize: '18px',
+    this.add.rectangle(GAME_WIDTH / 2, 410, 182, 56, 0xFFFFFF, 0.2);
+    const btnText = this.add.text(GAME_WIDTH / 2, 410, '▶  PLAY AGAIN', {
+      fontSize: '20px',
       fontFamily: 'Arial Black, Arial',
       color: '#FFFFFF',
     }).setOrigin(0.5).setDepth(2);
@@ -112,20 +112,20 @@ export class GameOverScene extends Phaser.Scene {
     });
 
     // Tips
-    this.add.text(GAME_WIDTH / 2, 245, 'Tap to jump over obstacles', {
-      fontSize: '10px',
+    this.add.text(GAME_WIDTH / 2, 500, 'Tap to jump over obstacles', {
+      fontSize: '11px',
       fontFamily: 'Arial',
       color: '#AAAAAA',
     }).setOrigin(0.5);
 
-    this.add.text(GAME_WIDTH / 2, 260, 'Collect apples, feathers & dham plates for points', {
-      fontSize: '9px',
+    this.add.text(GAME_WIDTH / 2, 530, 'Collect apples, feathers & dham plates for points', {
+      fontSize: '10px',
       fontFamily: 'Arial',
       color: '#888888',
     }).setOrigin(0.5);
 
-    this.add.text(GAME_WIDTH / 2, 275, 'Grab the Kullu shawl for a shield!', {
-      fontSize: '9px',
+    this.add.text(GAME_WIDTH / 2, 560, 'Grab the Kullu shawl for a shield!', {
+      fontSize: '10px',
       fontFamily: 'Arial',
       color: '#888888',
     }).setOrigin(0.5);

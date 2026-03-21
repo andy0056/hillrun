@@ -26,9 +26,9 @@ export class ParallaxBackground {
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
     this.sky = scene.add.tileSprite(0, 0, GAME_WIDTH, GAME_HEIGHT, 'sky').setOrigin(0, 0).setDepth(-5);
-    this.mountainsFar = scene.add.tileSprite(0, GROUND_Y - 120, GAME_WIDTH, 120, 'mountains-far').setOrigin(0, 0).setDepth(-4);
-    this.mountainsNear = scene.add.tileSprite(0, GROUND_Y - 100, GAME_WIDTH, 100, 'mountains-near').setOrigin(0, 0).setDepth(-3);
-    this.trees = scene.add.tileSprite(0, GROUND_Y - 60, GAME_WIDTH, 80, 'trees').setOrigin(0, 0).setDepth(-2);
+    this.mountainsFar = scene.add.tileSprite(0, GROUND_Y - 200, GAME_WIDTH, 200, 'mountains-far').setOrigin(0, 0).setDepth(-4);
+    this.mountainsNear = scene.add.tileSprite(0, GROUND_Y - 160, GAME_WIDTH, 160, 'mountains-near').setOrigin(0, 0).setDepth(-3);
+    this.trees = scene.add.tileSprite(0, GROUND_Y - 100, GAME_WIDTH, 120, 'trees').setOrigin(0, 0).setDepth(-2);
 
     const groundHeight = GAME_HEIGHT - GROUND_Y;
     this.ground = scene.add.tileSprite(0, GROUND_Y, GAME_WIDTH, groundHeight, 'ground').setOrigin(0, 0).setDepth(-1);
@@ -50,9 +50,9 @@ export class ParallaxBackground {
 
     // Crossfade: create new layers on top, fade in, then swap
     const groundHeight = GAME_HEIGHT - GROUND_Y;
-    const newMF = this.scene.add.tileSprite(0, GROUND_Y - 120, GAME_WIDTH, 120, config.mountainsFar).setOrigin(0, 0).setDepth(-4).setAlpha(0);
-    const newMN = this.scene.add.tileSprite(0, GROUND_Y - 100, GAME_WIDTH, 100, config.mountainsNear).setOrigin(0, 0).setDepth(-3).setAlpha(0);
-    const newTR = this.scene.add.tileSprite(0, GROUND_Y - 60, GAME_WIDTH, 80, config.trees).setOrigin(0, 0).setDepth(-2).setAlpha(0);
+    const newMF = this.scene.add.tileSprite(0, GROUND_Y - 200, GAME_WIDTH, 200, config.mountainsFar).setOrigin(0, 0).setDepth(-4).setAlpha(0);
+    const newMN = this.scene.add.tileSprite(0, GROUND_Y - 160, GAME_WIDTH, 160, config.mountainsNear).setOrigin(0, 0).setDepth(-3).setAlpha(0);
+    const newTR = this.scene.add.tileSprite(0, GROUND_Y - 100, GAME_WIDTH, 120, config.trees).setOrigin(0, 0).setDepth(-2).setAlpha(0);
     const newGR = this.scene.add.tileSprite(0, GROUND_Y, GAME_WIDTH, groundHeight, config.ground).setOrigin(0, 0).setDepth(-1).setAlpha(0);
 
     // Copy tile positions

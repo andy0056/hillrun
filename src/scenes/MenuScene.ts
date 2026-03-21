@@ -26,7 +26,7 @@ export class MenuScene extends Phaser.Scene {
     });
 
     // Title
-    const title = this.add.text(GAME_WIDTH / 2, 55, 'HILL RUN', {
+    const title = this.add.text(GAME_WIDTH / 2, 120, 'HILL RUN', {
       fontSize: '44px',
       fontFamily: 'Arial Black, Arial',
       color: '#2B5EA7',
@@ -35,7 +35,7 @@ export class MenuScene extends Phaser.Scene {
     }).setOrigin(0.5);
 
     // Title shadow for depth
-    this.add.text(GAME_WIDTH / 2 + 2, 57, 'HILL RUN', {
+    this.add.text(GAME_WIDTH / 2 + 2, 122, 'HILL RUN', {
       fontSize: '44px',
       fontFamily: 'Arial Black, Arial',
       color: '#1A3D6E',
@@ -44,29 +44,29 @@ export class MenuScene extends Phaser.Scene {
     }).setOrigin(0.5).setAlpha(0.3).setDepth(-1);
 
     // Subtitle
-    this.add.text(GAME_WIDTH / 2, 90, 'A Himachal Adventure — Devbhoomi', {
+    this.add.text(GAME_WIDTH / 2, 170, 'A Himachal Adventure — Devbhoomi', {
       fontSize: '12px',
       fontFamily: 'Arial',
       color: '#4A7C59',
     }).setOrigin(0.5);
 
     // Kullu border — divider after title
-    this.add.tileSprite(GAME_WIDTH / 2 - 100, 104, 200, 6, 'kullu-border').setOrigin(0, 0).setAlpha(0.7);
+    this.add.tileSprite(GAME_WIDTH / 2 - 100, 195, 200, 6, 'kullu-border').setOrigin(0, 0).setAlpha(0.7);
 
     // Animated runner sprite (walking in place)
-    const runner = this.add.sprite(GAME_WIDTH / 2, 132, 'runner-run-1').setScale(1.2);
+    const runner = this.add.sprite(GAME_WIDTH / 2, 250, 'runner-run-1').setScale(1.4);
     if (this.anims.exists('run')) {
       runner.play('run');
     }
 
     // Play button — rounded look with shadow
-    const btnShadow = this.add.rectangle(GAME_WIDTH / 2 + 2, 172, 150, 46, 0x1A3D6E, 0.4);
-    const btn = this.add.rectangle(GAME_WIDTH / 2, 170, 150, 46, 0x2B5EA7, 1)
+    const btnShadow = this.add.rectangle(GAME_WIDTH / 2 + 2, 332, 160, 50, 0x1A3D6E, 0.4);
+    const btn = this.add.rectangle(GAME_WIDTH / 2, 330, 160, 50, 0x2B5EA7, 1)
       .setInteractive({ useHandCursor: true });
     // Button border highlight
-    this.add.rectangle(GAME_WIDTH / 2, 170, 152, 48, 0xFFFFFF, 0.2);
-    const btnText = this.add.text(GAME_WIDTH / 2, 170, '▶  PLAY', {
-      fontSize: '22px',
+    this.add.rectangle(GAME_WIDTH / 2, 330, 162, 52, 0xFFFFFF, 0.2);
+    const btnText = this.add.text(GAME_WIDTH / 2, 330, '▶  PLAY', {
+      fontSize: '24px',
       fontFamily: 'Arial Black, Arial',
       color: '#FFFFFF',
     }).setOrigin(0.5).setDepth(2);
@@ -85,18 +85,18 @@ export class MenuScene extends Phaser.Scene {
     // Best score
     const best = ScoreManager.getBestScore();
     if (best > 0) {
-      this.add.text(GAME_WIDTH / 2, 205, `🏆 Best: ${best}`, {
-        fontSize: '14px',
+      this.add.text(GAME_WIDTH / 2, 390, `🏆 Best: ${best}`, {
+        fontSize: '16px',
         fontFamily: 'Arial',
         color: '#5A5A5A',
       }).setOrigin(0.5);
     }
 
     // ─── How to Play section ───
-    const howY = 235;
+    const howY = 440;
 
-    this.add.text(GAME_WIDTH / 2, howY - 8, 'HOW TO PLAY', {
-      fontSize: '10px',
+    this.add.text(GAME_WIDTH / 2, howY, 'HOW TO PLAY', {
+      fontSize: '11px',
       fontFamily: 'Arial Black, Arial',
       color: '#888888',
       letterSpacing: 2,
@@ -104,23 +104,23 @@ export class MenuScene extends Phaser.Scene {
 
     // Three columns: Jump / Collect / Avoid
     const cols = [
-      { x: GAME_WIDTH / 2 - 130, sprite: 'runner-jump', label: 'Tap to Jump', scale: 0.7 },
-      { x: GAME_WIDTH / 2, sprite: 'apple', label: 'Collect Items', scale: 1.0 },
-      { x: GAME_WIDTH / 2 + 130, sprite: 'cow', label: 'Avoid Obstacles', scale: 0.7 },
+      { x: GAME_WIDTH / 2 - 110, sprite: 'runner-jump', label: 'Tap to Jump', scale: 0.8 },
+      { x: GAME_WIDTH / 2, sprite: 'apple', label: 'Collect Items', scale: 1.1 },
+      { x: GAME_WIDTH / 2 + 110, sprite: 'cow', label: 'Avoid Obstacles', scale: 0.8 },
     ];
 
     cols.forEach(col => {
-      this.add.sprite(col.x, howY + 18, col.sprite).setScale(col.scale);
-      this.add.text(col.x, howY + 40, col.label, {
-        fontSize: '9px',
+      this.add.sprite(col.x, howY + 30, col.sprite).setScale(col.scale);
+      this.add.text(col.x, howY + 55, col.label, {
+        fontSize: '10px',
         fontFamily: 'Arial',
         color: '#666666',
       }).setOrigin(0.5);
     });
 
     // Collectibles guide
-    this.add.text(GAME_WIDTH / 2, howY + 58, '🍎 Apple +50    🪶 Feather +75    🍽️ Dham +100    🧣 Shield!', {
-      fontSize: '8px',
+    this.add.text(GAME_WIDTH / 2, howY + 80, '🍎 Apple +50    🪶 Feather +75    🍽️ Dham +100    🧣 Shield!', {
+      fontSize: '9px',
       fontFamily: 'Arial',
       color: '#888888',
     }).setOrigin(0.5);
