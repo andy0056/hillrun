@@ -6,7 +6,12 @@ class SoundGeneratorClass {
   private musicInterval: number | null = null;
   private musicGain: GainNode | null = null;
   private droneOsc: OscillatorNode | null = null;
+  private droneOsc2: OscillatorNode | null = null; // A2 fifth drone
   private droneGain: GainNode | null = null;
+
+  // Tempo modulation
+  private currentNoteLength: number = 0.3;
+  private playBarFn: (() => void) | null = null;
 
   init(): void {
     this.ctx = new AudioContext();
@@ -213,7 +218,6 @@ class SoundGeneratorClass {
   playCelebration(): void {
     if (this._muted || !this.ctx) return;
     const now = this.ctx.currentTime;
-    // D-F#-A-D(high)-F# ascending arpeggio
     const notes = [294, 370, 440, 587, 740];
     notes.forEach((freq, i) => {
       const osc = this.ctx!.createOscillator();
@@ -227,7 +231,6 @@ class SoundGeneratorClass {
       osc.start(start);
       osc.stop(start + 0.12);
     });
-    // Dhol hit at the end
     const dholStart = now + 0.3;
     const dholOsc = this.ctx.createOscillator();
     const dholGain = this.ctx.createGain();
@@ -241,118 +244,249 @@ class SoundGeneratorClass {
     dholOsc.stop(dholStart + 0.12);
   }
 
-  /** Start background music: Nati-inspired Himachali folk melody with dhol rhythm and drone */
+  /**
+   * Start background music: Sirmouri Nati-style folk music
+   * - Shehnai melody (sawtooth → lowpass filter for nasal/reedy tone)
+   * - D Mixolydian pentatonic scale with pitch slides (meend)
+   * - 8-beat dhol cycle: DHA-ge-DHA-ge-DHA-ti-na-DHA
+   * - Nagara accents on beats 1 & 5
+   * - Tanpura drone (D3 + A2)
+   * - Harmony voice (fifth above) on response phrase only
+   */
   startMusic(): void {
     if (!this.ctx) return;
     this.stopMusic();
 
+    // Master gain for all music elements
     this.musicGain = this.ctx.createGain();
-    this.musicGain.gain.value = this._muted ? 0 : 0.06;
+    this.musicGain.gain.value = this._muted ? 0 : 0.07;
     this.musicGain.connect(this.ctx.destination);
 
-    // Start tanpura-like drone on D3 (147Hz) for folk grounding
+    // Tanpura drone: D3 (Sa) + A2 (Pa) — authentic folk grounding
     this.droneGain = this.ctx.createGain();
-    this.droneGain.gain.value = this._muted ? 0 : 0.02;
+    this.droneGain.gain.value = this._muted ? 0 : 0.025;
     this.droneGain.connect(this.ctx.destination);
+
     this.droneOsc = this.ctx.createOscillator();
     this.droneOsc.type = 'sine';
     this.droneOsc.frequency.value = 147; // D3
     this.droneOsc.connect(this.droneGain);
     this.droneOsc.start();
 
-    // Nati-inspired melody using D major pentatonic: D4=294, F#4=370, G4=392, A4=440, B4=494, D5=587
-    // 16-note call-and-response pattern
+    this.droneOsc2 = this.ctx.createOscillator();
+    this.droneOsc2.type = 'sine';
+    this.droneOsc2.frequency.value = 110; // A2 (fifth below)
+    const droneGain2 = this.ctx.createGain();
+    droneGain2.gain.value = this._muted ? 0 : 0.012;
+    droneGain2.connect(this.ctx.destination);
+    this.droneOsc2.connect(droneGain2);
+    this.droneOsc2.start();
+
+    // D Mixolydian pentatonic: D4, E4, F#4, A4, C5 (flat 7th gives folk/modal quality)
+    // 16-note melody: call (solo shehnai) then response (with harmony)
     const melody = [
-      294, 440, 494, 440, 392, 370, 392, 440,   // Call: D-A-B-A-G-F#-G-A
-      494, 440, 392, 440, 587, 494, 440, 392,    // Response: B-A-G-A-D5-B-A-G
+      // Phrase 1 — Call (ascending, opens up):
+      294, 330, 370, 440,   // D-E-F#-A (rising)
+      440, 370, 330, 294,   // A-F#-E-D (falling back)
+      // Phrase 2 — Response (starts high, resolves):
+      523, 440, 370, 440,   // C5-A-F#-A (descending hook)
+      330, 294, 330, 370,   // E-D-E-F# (gentle resolution)
     ];
-    const noteLength = 0.3;
-    const barLength = melody.length * noteLength; // 4.8s per bar
+
+    // Pitch slide targets (meend ornaments) — slide INTO these notes from below
+    // Index → slide from (lower note) to reach target. -1 means no slide.
+    const slideFrom = [
+      -1, 294, 330, 370,    // slide E←D, F#←E, A←F#
+      -1, 440, 370, 330,    // slide F#←A, E←F#, D←E
+      -1, 523, 440, 370,    // slide A←C5, F#←A, A←F#
+      -1, 330, 294, 330,    // slide D←E, E←D, F#←E
+    ];
+
+    this.currentNoteLength = 0.3;
 
     const playBar = () => {
       if (!this.ctx || !this.musicGain) return;
       const now = this.ctx.currentTime;
+      const nl = this.currentNoteLength;
+      const barLen = melody.length * nl;
 
-      // Main melody voice (triangle — flute-like)
+      // === SHEHNAI MELODY (sawtooth → lowpass = nasal reedy tone) ===
       melody.forEach((freq, i) => {
         const osc = this.ctx!.createOscillator();
         const noteGain = this.ctx!.createGain();
-        osc.type = 'triangle';
-        osc.frequency.value = freq;
-        const start = now + i * noteLength;
-        noteGain.gain.setValueAtTime(1, start);
-        noteGain.gain.exponentialRampToValueAtTime(0.3, start + noteLength * 0.8);
-        noteGain.gain.exponentialRampToValueAtTime(0.001, start + noteLength);
-        osc.connect(noteGain).connect(this.musicGain!);
+        const filter = this.ctx!.createBiquadFilter();
+
+        osc.type = 'sawtooth';
+        filter.type = 'lowpass';
+        filter.frequency.value = 2000; // shehnai-like cutoff
+        filter.Q.value = 2; // slight resonance for nasal quality
+
+        const start = now + i * nl;
+
+        // Pitch slide (meend) — start from lower note and glide up
+        if (slideFrom[i] > 0) {
+          osc.frequency.setValueAtTime(slideFrom[i], start);
+          osc.frequency.exponentialRampToValueAtTime(freq, start + nl * 0.12);
+        } else {
+          osc.frequency.setValueAtTime(freq, start);
+        }
+
+        // Longer sustain, gentler decay (shehnai notes bleed)
+        noteGain.gain.setValueAtTime(1.0, start);
+        noteGain.gain.setValueAtTime(0.8, start + nl * 0.6);
+        noteGain.gain.exponentialRampToValueAtTime(0.001, start + nl * 0.98);
+
+        osc.connect(filter).connect(noteGain).connect(this.musicGain!);
         osc.start(start);
-        osc.stop(start + noteLength);
+        osc.stop(start + nl);
       });
 
-      // Chorus voice (detuned +4Hz for warmth, 40% volume)
-      melody.forEach((freq, i) => {
+      // === HARMONY VOICE — fifth above, response phrase only (notes 8-15) ===
+      for (let i = 8; i < 16; i++) {
+        const freq = melody[i] * 1.5; // perfect fifth above
         const osc = this.ctx!.createOscillator();
         const noteGain = this.ctx!.createGain();
-        osc.type = 'triangle';
-        osc.frequency.value = freq + 4; // slight detune
-        const start = now + i * noteLength;
-        noteGain.gain.setValueAtTime(0.4, start);
-        noteGain.gain.exponentialRampToValueAtTime(0.12, start + noteLength * 0.8);
-        noteGain.gain.exponentialRampToValueAtTime(0.001, start + noteLength);
-        osc.connect(noteGain).connect(this.musicGain!);
+        const filter = this.ctx!.createBiquadFilter();
+
+        osc.type = 'sawtooth';
+        filter.type = 'lowpass';
+        filter.frequency.value = 1800;
+        filter.Q.value = 1.5;
+
+        const start = now + i * nl;
+        osc.frequency.setValueAtTime(freq, start);
+
+        // Softer — 20% volume
+        noteGain.gain.setValueAtTime(0.2, start);
+        noteGain.gain.exponentialRampToValueAtTime(0.001, start + nl * 0.9);
+
+        osc.connect(filter).connect(noteGain).connect(this.musicGain!);
         osc.start(start);
-        osc.stop(start + noteLength);
-      });
-
-      // Nati-style dhol rhythm pattern
-      for (let i = 0; i < 8; i++) {
-        const beatTime = now + i * noteLength * 2; // quarter note beats
-
-        // Low "dha" on beats 1 & 3 (every other quarter note)
-        if (i % 2 === 0) {
-          const dha = this.ctx!.createOscillator();
-          const dhaGain = this.ctx!.createGain();
-          dha.type = 'sine';
-          dha.frequency.setValueAtTime(80, beatTime);
-          dha.frequency.exponentialRampToValueAtTime(60, beatTime + 0.12);
-          dhaGain.gain.setValueAtTime(0.6, beatTime);
-          dhaGain.gain.exponentialRampToValueAtTime(0.001, beatTime + 0.12);
-          dha.connect(dhaGain).connect(this.musicGain!);
-          dha.start(beatTime);
-          dha.stop(beatTime + 0.12);
-        }
-
-        // High "ti" on beats 2 & 4 (offbeats)
-        if (i % 2 === 1) {
-          const ti = this.ctx!.createOscillator();
-          const tiGain = this.ctx!.createGain();
-          ti.type = 'triangle';
-          ti.frequency.value = 180;
-          tiGain.gain.setValueAtTime(0.3, beatTime);
-          tiGain.gain.exponentialRampToValueAtTime(0.001, beatTime + 0.06);
-          ti.connect(tiGain).connect(this.musicGain!);
-          ti.start(beatTime);
-          ti.stop(beatTime + 0.06);
-        }
+        osc.stop(start + nl);
       }
 
-      // Pickup "ti-ta" before next bar (anticipation bounce)
-      const pickupTime = now + barLength - noteLength * 0.5;
+      // === DHOL — 8-beat Sirmouri Nati cycle: DHA-ge-DHA-ge-DHA-ti-na-DHA ===
+      const dholPattern: Array<{ type: 'dha' | 'ge' | 'ti' | 'na'; beat: number }> = [
+        { type: 'dha', beat: 0 },  // Beat 1 — strong
+        { type: 'ge',  beat: 1 },  // Beat 2 — ghost
+        { type: 'dha', beat: 2 },  // Beat 3 — strong
+        { type: 'ge',  beat: 3 },  // Beat 4 — ghost
+        { type: 'dha', beat: 4 },  // Beat 5 — strong
+        { type: 'ti',  beat: 5 },  // Beat 6 — open snap
+        { type: 'na',  beat: 6 },  // Beat 7 — closed snap
+        { type: 'dha', beat: 7 },  // Beat 8 — strong pickup
+      ];
+
+      // Each dhol beat = 2 melody notes apart (quarter note = 2 × noteLength)
+      // 8 beats × 2nl = 16nl = full bar. Perfect alignment.
+      dholPattern.forEach(({ type, beat }) => {
+        const beatTime = now + beat * nl * 2;
+
+        if (type === 'dha') {
+          // Low powerful sweep 70→50Hz
+          const osc = this.ctx!.createOscillator();
+          const g = this.ctx!.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(70, beatTime);
+          osc.frequency.exponentialRampToValueAtTime(50, beatTime + 0.15);
+          g.gain.setValueAtTime(0.7, beatTime);
+          g.gain.exponentialRampToValueAtTime(0.001, beatTime + 0.15);
+          osc.connect(g).connect(this.musicGain!);
+          osc.start(beatTime);
+          osc.stop(beatTime + 0.15);
+        } else if (type === 'ge') {
+          // Ghost note — very soft, short
+          const osc = this.ctx!.createOscillator();
+          const g = this.ctx!.createGain();
+          osc.type = 'sine';
+          osc.frequency.value = 60;
+          g.gain.setValueAtTime(0.15, beatTime);
+          g.gain.exponentialRampToValueAtTime(0.001, beatTime + 0.05);
+          osc.connect(g).connect(this.musicGain!);
+          osc.start(beatTime);
+          osc.stop(beatTime + 0.05);
+        } else if (type === 'ti') {
+          // Open snap — mid frequency
+          const osc = this.ctx!.createOscillator();
+          const g = this.ctx!.createGain();
+          osc.type = 'triangle';
+          osc.frequency.value = 150;
+          g.gain.setValueAtTime(0.3, beatTime);
+          g.gain.exponentialRampToValueAtTime(0.001, beatTime + 0.04);
+          osc.connect(g).connect(this.musicGain!);
+          osc.start(beatTime);
+          osc.stop(beatTime + 0.04);
+        } else if (type === 'na') {
+          // Closed snap — higher, tighter
+          const osc = this.ctx!.createOscillator();
+          const g = this.ctx!.createGain();
+          osc.type = 'triangle';
+          osc.frequency.value = 200;
+          g.gain.setValueAtTime(0.25, beatTime);
+          g.gain.exponentialRampToValueAtTime(0.001, beatTime + 0.03);
+          osc.connect(g).connect(this.musicGain!);
+          osc.start(beatTime);
+          osc.stop(beatTime + 0.03);
+        }
+      });
+
+      // === NAGARA (complement kettledrum) — beats 1 & 5 only ===
+      [0, 4].forEach(beat => {
+        const beatTime = now + beat * nl * 2;
+        const osc = this.ctx!.createOscillator();
+        const g = this.ctx!.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(250, beatTime);
+        osc.frequency.exponentialRampToValueAtTime(200, beatTime + 0.03);
+        g.gain.setValueAtTime(0.2, beatTime);
+        g.gain.exponentialRampToValueAtTime(0.001, beatTime + 0.03);
+        osc.connect(g).connect(this.musicGain!);
+        osc.start(beatTime);
+        osc.stop(beatTime + 0.03);
+      });
+
+      // === PICKUP "ti-ta" before next bar ===
+      const pickupTime = now + barLen - nl * 0.5;
       for (let p = 0; p < 2; p++) {
         const pickup = this.ctx!.createOscillator();
         const pGain = this.ctx!.createGain();
         pickup.type = 'triangle';
         pickup.frequency.value = 220;
-        const pStart = pickupTime + p * 0.08;
+        const pStart = pickupTime + p * 0.07;
         pGain.gain.setValueAtTime(0.2, pStart);
-        pGain.gain.exponentialRampToValueAtTime(0.001, pStart + 0.04);
+        pGain.gain.exponentialRampToValueAtTime(0.001, pStart + 0.035);
         pickup.connect(pGain).connect(this.musicGain!);
         pickup.start(pStart);
-        pickup.stop(pStart + 0.04);
+        pickup.stop(pStart + 0.035);
       }
     };
 
+    this.playBarFn = playBar;
     playBar();
+    const barLength = melody.length * this.currentNoteLength;
     this.musicInterval = window.setInterval(playBar, barLength * 1000);
+  }
+
+  /** Adjust music tempo based on game speed — Sirmouri Nati accelerates as energy builds */
+  setMusicTempo(gameSpeed: number): void {
+    if (!this.ctx || !this.musicGain || !this.playBarFn) return;
+
+    // Map game speed 200→500 to noteLength 0.3→0.22
+    const t = Math.min(Math.max((gameSpeed - 200) / 300, 0), 1);
+    const newNoteLength = 0.3 - t * 0.08;
+
+    // Only restart if tempo changed meaningfully (>5ms difference)
+    if (Math.abs(newNoteLength - this.currentNoteLength) < 0.005) return;
+
+    this.currentNoteLength = newNoteLength;
+
+    // Restart interval with new timing
+    if (this.musicInterval !== null) {
+      clearInterval(this.musicInterval);
+    }
+    const barLength = 16 * this.currentNoteLength;
+    this.playBarFn();
+    this.musicInterval = window.setInterval(this.playBarFn, barLength * 1000);
   }
 
   /** Stop background music */
@@ -361,14 +495,19 @@ class SoundGeneratorClass {
       clearInterval(this.musicInterval);
       this.musicInterval = null;
     }
+    this.playBarFn = null;
     if (this.musicGain) {
       this.musicGain.gain.setValueAtTime(0, this.ctx?.currentTime || 0);
       this.musicGain = null;
     }
-    // Stop drone
+    // Stop drones
     if (this.droneOsc) {
       try { this.droneOsc.stop(); } catch (_e) { /* already stopped */ }
       this.droneOsc = null;
+    }
+    if (this.droneOsc2) {
+      try { this.droneOsc2.stop(); } catch (_e) { /* already stopped */ }
+      this.droneOsc2 = null;
     }
     if (this.droneGain) {
       this.droneGain.gain.setValueAtTime(0, this.ctx?.currentTime || 0);
@@ -380,10 +519,10 @@ class SoundGeneratorClass {
   updateMusicVolume(): void {
     if (this.ctx) {
       if (this.musicGain) {
-        this.musicGain.gain.setValueAtTime(this._muted ? 0 : 0.06, this.ctx.currentTime);
+        this.musicGain.gain.setValueAtTime(this._muted ? 0 : 0.07, this.ctx.currentTime);
       }
       if (this.droneGain) {
-        this.droneGain.gain.setValueAtTime(this._muted ? 0 : 0.02, this.ctx.currentTime);
+        this.droneGain.gain.setValueAtTime(this._muted ? 0 : 0.025, this.ctx.currentTime);
       }
     }
   }

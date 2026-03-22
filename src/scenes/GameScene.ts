@@ -72,6 +72,9 @@ export class GameScene extends Phaser.Scene {
   // Score celebration
   private lastScoreCelebration!: number;
 
+  // Music tempo modulation timer
+  private musicTempoTimer: number = 0;
+
   constructor() {
     super({ key: 'GameScene' });
   }
@@ -193,6 +196,13 @@ export class GameScene extends Phaser.Scene {
 
     // Speed ramp
     this.currentSpeed = Math.min(this.currentSpeed + SPEED_INCREMENT * (delta / 16.67), MAX_SPEED);
+
+    // Music tempo modulation — update every ~2 seconds (Sirmouri Nati accelerates)
+    this.musicTempoTimer += delta;
+    if (this.musicTempoTimer > 2000) {
+      this.musicTempoTimer = 0;
+      SoundGenerator.setMusicTempo(this.currentSpeed);
+    }
 
     // Speed milestone check
     const currentMilestone = Math.floor(this.currentSpeed / SPEED_MILESTONE_INTERVAL);
