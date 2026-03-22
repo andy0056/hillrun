@@ -5,8 +5,12 @@ import { BootScene } from './scenes/BootScene';
 import { MenuScene } from './scenes/MenuScene';
 import { GameScene } from './scenes/GameScene';
 import { GameOverScene } from './scenes/GameOverScene';
+import { inject } from '@vercel/analytics';
 
 const game = new Phaser.Game(createGameConfig([BootScene, MenuScene, GameScene, GameOverScene]));
+
+// Initialize Vercel Web Analytics
+inject();
 
 // Expose game instance for debugging in development only
 if ((import.meta as any).env?.DEV) {
