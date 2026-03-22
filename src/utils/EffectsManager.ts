@@ -230,6 +230,125 @@ export class EffectsManager {
     });
   }
 
+  /** Golden Monal catch effect — large gold burst + floating text */
+  showGoldenMonalEffect(x: number, y: number): void {
+    const S = ASSET_SCALE;
+    // Large gold sparkle burst
+    const sparkleEmitter = this.scene.add.particles(0, 0, 'particle-sparkle', {
+      speed: { min: 80, max: 160 },
+      angle: { min: 0, max: 360 },
+      lifespan: 800,
+      scale: { start: 2 / S, end: 0 },
+      alpha: { start: 1, end: 0 },
+      quantity: 30,
+      emitting: false,
+    });
+    sparkleEmitter.setDepth(15);
+    sparkleEmitter.emitParticleAt(x, y, 30);
+    this.scene.time.delayedCall(900, () => sparkleEmitter.destroy());
+
+    // Large floating text
+    const text = this.scene.add.text(x, y, 'GOLDEN MONAL! +500', {
+      fontSize: '16px',
+      fontFamily: 'Arial Black, Arial',
+      color: '#FFD700',
+      stroke: '#8B0000',
+      strokeThickness: 3,
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(0.5).setDepth(16);
+
+    this.scene.tweens.add({
+      targets: text,
+      y: y - 50,
+      alpha: 0,
+      scaleX: 1.3,
+      scaleY: 1.3,
+      duration: 1200,
+      ease: 'Power2',
+      onComplete: () => text.destroy(),
+    });
+
+    // Gold camera flash
+    this.scene.cameras.main.flash(500, 255, 215, 0, false);
+  }
+
+  /** Power-up announcement text */
+  showPowerUpText(name: string, color: string): void {
+    const text = this.scene.add.text(
+      this.scene.cameras.main.centerX,
+      this.scene.cameras.main.centerY - 30,
+      name,
+      {
+        fontSize: '18px',
+        fontFamily: 'Arial Black, Arial',
+        color: color,
+        stroke: '#000000',
+        strokeThickness: 3,
+        resolution: TEXT_RESOLUTION,
+      }
+    ).setOrigin(0.5).setDepth(15);
+
+    this.scene.tweens.add({
+      targets: text,
+      alpha: 0,
+      y: this.scene.cameras.main.centerY - 50,
+      duration: 1000,
+      onComplete: () => text.destroy(),
+    });
+  }
+
+  /** Lightning crackle effect at obstacle position */
+  emitLightningCrackle(x: number, y: number): void {
+    const S = ASSET_SCALE;
+    const emitter = this.scene.add.particles(0, 0, 'particle-sparkle', {
+      speed: { min: 50, max: 120 },
+      angle: { min: 0, max: 360 },
+      lifespan: 300,
+      scale: { start: 1.5 / S, end: 0 },
+      alpha: { start: 1, end: 0 },
+      tint: 0xFFDD00,
+      quantity: 8,
+      emitting: false,
+    });
+    emitter.setDepth(8);
+    emitter.emitParticleAt(x, y, 8);
+    this.scene.time.delayedCall(400, () => emitter.destroy());
+
+    this.scene.cameras.main.flash(100, 255, 255, 0, false);
+  }
+
+  /** Badge unlock toast notification */
+  showBadgeToast(name: string, icon: string): void {
+    const cx = this.scene.cameras.main.centerX;
+    // Gold background strip
+    const bg = this.scene.add.rectangle(cx, -30, 200, 28, 0xFFD700, 0.9)
+      .setDepth(20);
+    const text = this.scene.add.text(cx, -30, `${icon} ${name}`, {
+      fontSize: '12px',
+      fontFamily: 'Arial Black, Arial',
+      color: '#333333',
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(0.5).setDepth(21);
+
+    // Slide down
+    this.scene.tweens.add({
+      targets: [bg, text],
+      y: 20,
+      duration: 400,
+      ease: 'Back.easeOut',
+    });
+    // Slide back up after 2s
+    this.scene.time.delayedCall(2500, () => {
+      this.scene.tweens.add({
+        targets: [bg, text],
+        y: -30,
+        duration: 300,
+        ease: 'Power2',
+        onComplete: () => { bg.destroy(); text.destroy(); },
+      });
+    });
+  }
+
   shakeScreen(): void {
     this.scene.cameras.main.shake(200, 0.01);
   }

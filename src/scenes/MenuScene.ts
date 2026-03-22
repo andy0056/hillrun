@@ -2,6 +2,8 @@ import Phaser from 'phaser';
 import { GAME_WIDTH, GAME_HEIGHT, TEXT_RESOLUTION, ASSET_SCALE, getChallengeScore } from '../config';
 import { ScoreManager } from '../utils/ScoreManager';
 import { SoundGenerator } from '../utils/SoundGenerator';
+import { CostumeManager, COSTUMES, CostumeId } from '../utils/CostumeManager';
+import { BadgeManager } from '../utils/BadgeManager';
 
 export class MenuScene extends Phaser.Scene {
   constructor() {
@@ -60,11 +62,77 @@ export class MenuScene extends Phaser.Scene {
     // Kullu border — divider after title
     this.add.tileSprite(GAME_WIDTH / 2 - 100, 195, 200, 6, 'kullu-border').setOrigin(0, 0).setAlpha(0.7).setTileScale(tS, tS);
 
-    // Animated runner sprite (walking in place) — display at 1x scale adjusted for 2x texture
-    const runner = this.add.sprite(GAME_WIDTH / 2, 250, 'runner-run-1')
+    // ─── Costume Selector ───
+    const unlocked = CostumeManager.getUnlocked();
+    let selectedIdx = COSTUMES.findIndex(c => c.id === CostumeManager.getSelected());
+    if (selectedIdx < 0) selectedIdx = 0;
+
+    const costumePrefix = CostumeManager.getTexturePrefix(COSTUMES[selectedIdx].id);
+    const runner = this.add.sprite(GAME_WIDTH / 2, 245, `${costumePrefix}-run-1`)
       .setDisplaySize(32 * 1.4, 48 * 1.4);
     if (this.anims.exists('run')) {
       runner.play('run');
+    }
+
+    const costumeNameText = this.add.text(GAME_WIDTH / 2, 280, COSTUMES[selectedIdx].name, {
+      fontSize: '10px',
+      fontFamily: 'Arial',
+      color: '#666666',
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(0.5);
+
+    const updateCostumeDisplay = () => {
+      const c = COSTUMES[selectedIdx];
+      const isUnlocked = unlocked.includes(c.id);
+      const prefix = CostumeManager.getTexturePrefix(c.id);
+      // Check if the texture exists (costumes beyond default may not have been generated yet)
+      const texKey = `${prefix}-run-1`;
+      const hasTex = this.textures.exists(texKey);
+
+      if (isUnlocked && hasTex) {
+        runner.setTexture(texKey);
+        costumeNameText.setText(c.name);
+        costumeNameText.setColor('#666666');
+        CostumeManager.setSelected(c.id);
+      } else if (hasTex) {
+        runner.setTexture(texKey);
+        costumeNameText.setText(`🔒 ${c.name} (${c.threshold}pts)`);
+        costumeNameText.setColor('#999999');
+      } else {
+        // Texture not generated — show default
+        runner.setTexture('runner-run-1');
+        costumeNameText.setText(isUnlocked ? c.name : `🔒 ${c.name} (${c.threshold}pts)`);
+        costumeNameText.setColor(isUnlocked ? '#666666' : '#999999');
+      }
+    };
+
+    // Only show arrows if there's more than one costume
+    if (COSTUMES.length > 1) {
+      const leftArrow = this.add.text(GAME_WIDTH / 2 - 50, 245, '◀', {
+        fontSize: '20px',
+        color: '#888888',
+        resolution: TEXT_RESOLUTION,
+      }).setOrigin(0.5).setInteractive({ useHandCursor: true }).setDepth(3);
+
+      const rightArrow = this.add.text(GAME_WIDTH / 2 + 50, 245, '▶', {
+        fontSize: '20px',
+        color: '#888888',
+        resolution: TEXT_RESOLUTION,
+      }).setOrigin(0.5).setInteractive({ useHandCursor: true }).setDepth(3);
+
+      leftArrow.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+        pointer.event.stopPropagation();
+        selectedIdx = (selectedIdx - 1 + COSTUMES.length) % COSTUMES.length;
+        updateCostumeDisplay();
+        SoundGenerator.playClick();
+      });
+
+      rightArrow.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+        pointer.event.stopPropagation();
+        selectedIdx = (selectedIdx + 1) % COSTUMES.length;
+        updateCostumeDisplay();
+        SoundGenerator.playClick();
+      });
     }
 
     // Play button — rounded look with shadow
@@ -159,6 +227,17 @@ export class MenuScene extends Phaser.Scene {
       color: '#888888',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5);
+
+    // Badge count
+    const badges = BadgeManager.getUnlocked();
+    if (badges.length > 0) {
+      this.add.text(GAME_WIDTH / 2, howY + 100, `🏅 Badges: ${badges.length}/${BadgeManager.getTotalBadges()}`, {
+        fontSize: '10px',
+        fontFamily: 'Arial',
+        color: '#888888',
+        resolution: TEXT_RESOLUTION,
+      }).setOrigin(0.5);
+    }
 
     // Kullu border — bottom edge
     this.add.tileSprite(0, GAME_HEIGHT - 8, GAME_WIDTH, 8, 'kullu-border').setOrigin(0, 0).setAlpha(0.85).setTileScale(tS, tS);

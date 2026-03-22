@@ -3,13 +3,14 @@ import { GAME_WIDTH, GAME_HEIGHT, TEXT_RESOLUTION, ASSET_SCALE, getChallengeScor
 import { ScoreManager } from '../utils/ScoreManager';
 import { SoundGenerator } from '../utils/SoundGenerator';
 import { generateScoreCard } from '../utils/ScoreCardGenerator';
+import { BadgeManager } from '../utils/BadgeManager';
 
 export class GameOverScene extends Phaser.Scene {
   constructor() {
     super({ key: 'GameOverScene' });
   }
 
-  create(data: { score: number }): void {
+  create(data: { score: number; newBadges?: Array<{ name: string; icon: string }> }): void {
     const tS = 1 / ASSET_SCALE;
     const score = data.score;
     const challenge = getChallengeScore();
@@ -248,22 +249,51 @@ export class GameOverScene extends Phaser.Scene {
       generateScoreCard(score, Math.max(best, score), zoneName);
     });
 
-    // Tips
-    this.add.text(GAME_WIDTH / 2, 510, 'Tap to jump over obstacles', {
-      fontSize: '11px',
+    // ─── Badges ───
+    const unlockedBadges = BadgeManager.getUnlocked();
+    const totalBadges = BadgeManager.getTotalBadges();
+    const badgeY = 490;
+
+    // New badges earned this run
+    const newBadges = data.newBadges || [];
+    if (newBadges.length > 0) {
+      const badgeStr = newBadges.map(b => `${b.icon} ${b.name}`).join('  ');
+      const newBadgeText = this.add.text(GAME_WIDTH / 2, badgeY, badgeStr, {
+        fontSize: '11px',
+        fontFamily: 'Arial Black, Arial',
+        color: '#FFD700',
+        stroke: '#000000',
+        strokeThickness: 2,
+        resolution: TEXT_RESOLUTION,
+      }).setOrigin(0.5);
+      this.tweens.add({
+        targets: newBadgeText,
+        scaleX: 1.1,
+        scaleY: 1.1,
+        duration: 400,
+        yoyo: true,
+        repeat: 2,
+        ease: 'Sine.easeInOut',
+      });
+    }
+
+    // Badge count
+    this.add.text(GAME_WIDTH / 2, badgeY + 20, `Badges: ${unlockedBadges.length}/${totalBadges}`, {
+      fontSize: '10px',
       fontFamily: 'Arial',
       color: '#AAAAAA',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5);
 
-    this.add.text(GAME_WIDTH / 2, 535, 'Collect apples, feathers & dham plates for points', {
+    // Tips
+    this.add.text(GAME_WIDTH / 2, 540, 'Tap to jump · Swipe ↓ to slide', {
       fontSize: '10px',
       fontFamily: 'Arial',
       color: '#888888',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5);
 
-    this.add.text(GAME_WIDTH / 2, 558, 'Grab the Kullu shawl for a shield!', {
+    this.add.text(GAME_WIDTH / 2, 558, 'Collect apples to revive · Grab power-ups!', {
       fontSize: '10px',
       fontFamily: 'Arial',
       color: '#888888',

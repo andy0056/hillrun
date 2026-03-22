@@ -1,6 +1,7 @@
 const BEST_SCORE_KEY = 'hillrun-best';
 
 let currentScore = 0;
+let appleCount = 0;
 
 export const ScoreManager = {
   getScore(): number {
@@ -13,6 +14,7 @@ export const ScoreManager = {
 
   resetScore(): void {
     currentScore = 0;
+    appleCount = 0;
   },
 
   getBestScore(): number {
@@ -25,5 +27,22 @@ export const ScoreManager = {
     if (score > this.getBestScore()) {
       localStorage.setItem(BEST_SCORE_KEY, score.toString());
     }
+  },
+
+  // Apple tracking for revive system
+  addApples(n: number): void {
+    appleCount += n;
+  },
+
+  getApples(): number {
+    return appleCount;
+  },
+
+  spendApples(n: number): boolean {
+    if (appleCount >= n) {
+      appleCount -= n;
+      return true;
+    }
+    return false;
   },
 };

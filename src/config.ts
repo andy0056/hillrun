@@ -49,6 +49,34 @@ export const ZONE_3_THRESHOLD = 2500;    // Spiti Valley
 // Score celebrations
 export const SCORE_CELEBRATION_INTERVAL = 500;
 
+// Double jump & slide
+export const DOUBLE_JUMP_VELOCITY = -240;
+export const SLIDE_DURATION = 400;
+export const SLIDE_BODY_HEIGHT = 22;
+
+// Revive system
+export const REVIVE_COST = 20;
+export const REVIVE_INVINCIBILITY = 2000;
+
+// Devta Blessings (power-up variants)
+export const SPRINT_DURATION = 3000;
+export const LIGHTNING_CHARGES = 3;
+export const HEALING_DURATION = 5000;
+export const HEALING_SPEED_MULT = 0.5;
+
+// Golden Monal
+export const GOLDEN_MONAL_CHANCE = 0.015;
+export const GOLDEN_MONAL_SCORE = 500;
+
+// Day cycle
+export const DAY_PHASE_END = 60000;
+export const GOLDEN_HOUR_END = 90000;
+
+// Costume unlock thresholds
+export const COSTUME_KINNAURI_THRESHOLD = 2000;
+export const COSTUME_GADDI_THRESHOLD = 5000;
+export const COSTUME_LAHAULI_THRESHOLD = 8000;
+
 // Text resolution (renders text at native device DPI for sharpness)
 export const TEXT_RESOLUTION = Math.min(window.devicePixelRatio || 1, 3);
 

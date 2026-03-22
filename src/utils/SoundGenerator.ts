@@ -209,6 +209,110 @@ class SoundGeneratorClass {
     osc2.stop(now + 0.05);
   }
 
+  /** Revive: ascending healing arpeggio, 300ms */
+  playRevive(): void {
+    if (this._muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const notes = [523, 659, 784, 1047];
+    notes.forEach((freq, i) => {
+      const osc = this.ctx!.createOscillator();
+      const gain = this.ctx!.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      const start = now + i * 0.07;
+      gain.gain.setValueAtTime(0.12, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.15);
+      osc.connect(gain).connect(this.ctx!.destination);
+      osc.start(start);
+      osc.stop(start + 0.15);
+    });
+  }
+
+  /** Golden Monal: triumphant fanfare, 400ms */
+  playGoldenMonal(): void {
+    if (this._muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const notes = [523, 659, 784, 1047];
+    notes.forEach((freq, i) => {
+      const osc = this.ctx!.createOscillator();
+      const gain = this.ctx!.createGain();
+      osc.type = 'triangle';
+      osc.frequency.value = freq;
+      const start = now + i * 0.1;
+      gain.gain.setValueAtTime(0.15, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.2);
+      osc.connect(gain).connect(this.ctx!.destination);
+      osc.start(start);
+      osc.stop(start + 0.2);
+    });
+  }
+
+  /** Hadimba Sprint: fast aggressive punch, 150ms */
+  playSprint(): void {
+    if (this._muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(200, now);
+    osc.frequency.exponentialRampToValueAtTime(800, now + 0.1);
+    gain.gain.setValueAtTime(0.12, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    osc.connect(gain).connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.15);
+  }
+
+  /** Bijli Lightning: sharp crackle, 100ms */
+  playLightning(): void {
+    if (this._muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const bufferSize = Math.floor(this.ctx.sampleRate * 0.1);
+    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.value = 3000;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.1, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    noise.connect(filter).connect(gain).connect(this.ctx.destination);
+    noise.start(now);
+    noise.stop(now + 0.1);
+    // Sine blip
+    const osc = this.ctx.createOscillator();
+    const g2 = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = 2000;
+    g2.gain.setValueAtTime(0.08, now);
+    g2.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+    osc.connect(g2).connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.05);
+  }
+
+  /** Beas Healing: gentle descending chime, 250ms */
+  playHealing(): void {
+    if (this._muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const notes = [1047, 784, 659, 523];
+    notes.forEach((freq, i) => {
+      const osc = this.ctx!.createOscillator();
+      const gain = this.ctx!.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      const start = now + i * 0.06;
+      gain.gain.setValueAtTime(0.1, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.12);
+      osc.connect(gain).connect(this.ctx!.destination);
+      osc.start(start);
+      osc.stop(start + 0.12);
+    });
+  }
+
   /** 500-point celebration: festive D major arpeggio + dhol hit */
   playCelebration(): void {
     if (this._muted || !this.ctx) return;

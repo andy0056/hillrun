@@ -1,10 +1,27 @@
 import Phaser from 'phaser';
 import { GROUND_Y } from '../config';
 
+export type PowerUpType = 'shawl' | 'hadimba-sprint' | 'bijli-lightning' | 'beas-healing';
+
+const POWERUP_CONFIG: Record<PowerUpType, { textureKey: string }> = {
+  'shawl': { textureKey: 'shawl-powerup' },
+  'hadimba-sprint': { textureKey: 'hadimba-powerup' },
+  'bijli-lightning': { textureKey: 'bijli-powerup' },
+  'beas-healing': { textureKey: 'beas-powerup' },
+};
+
+const POWERUP_TYPES: PowerUpType[] = ['shawl', 'hadimba-sprint', 'bijli-lightning', 'beas-healing'];
+
 export class PowerUp extends Phaser.Physics.Arcade.Sprite {
-  constructor(scene: Phaser.Scene, x: number) {
+  powerUpType: PowerUpType;
+
+  constructor(scene: Phaser.Scene, x: number, type?: PowerUpType) {
+    const chosenType = type || Phaser.Utils.Array.GetRandom(POWERUP_TYPES);
+    const config = POWERUP_CONFIG[chosenType];
     const y = GROUND_Y - Phaser.Math.Between(50, 70);
-    super(scene, x, y, 'shawl-powerup');
+    super(scene, x, y, config.textureKey);
+
+    this.powerUpType = chosenType;
 
     scene.add.existing(this);
     scene.physics.add.existing(this);

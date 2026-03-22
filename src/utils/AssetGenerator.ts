@@ -38,6 +38,14 @@ export class AssetGenerator {
     this.generateTreesSpiti(scene);
     this.generateGroundSpiti(scene);
     this.generateParticles(scene);
+    // New gameplay sprites
+    this.generateRunnerSlide(scene);
+    this.generateGoldenMonal(scene);
+    this.generateHadimbaPowerUp(scene);
+    this.generateBijliPowerUp(scene);
+    this.generateBeasPowerUp(scene);
+    this.generateWeatherParticles(scene);
+    this.generateStarParticle(scene);
     // Upscale sprite textures for high-DPI crispness
     this.upscaleTextures(scene);
   }
@@ -46,9 +54,10 @@ export class AssetGenerator {
   private static upscaleTextures(scene: Phaser.Scene): void {
     const S = ASSET_SCALE;
     const keys = [
-      'runner', 'runner-run-0', 'runner-run-1', 'runner-run-2', 'runner-jump', 'runner-dead',
+      'runner', 'runner-run-0', 'runner-run-1', 'runner-run-2', 'runner-jump', 'runner-dead', 'runner-slide',
       'pothole', 'monkey', 'cow', 'yak', 'landslide', 'temple-bell',
-      'apple', 'monal-feather', 'dham-plate', 'shawl-powerup',
+      'apple', 'monal-feather', 'dham-plate', 'golden-monal',
+      'shawl-powerup', 'hadimba-powerup', 'bijli-powerup', 'beas-powerup',
       'kullu-border', 'nati-dancer-0', 'nati-dancer-1',
       'ground', 'ground-shimla', 'ground-spiti',
       'particle-dust', 'particle-sparkle',
@@ -755,6 +764,175 @@ export class AssetGenerator {
     g.fillCircle(20, 16, 2);
     g.fillCircle(50, 20, 1.5);
     g.generateTexture('ground-spiti', 64, 32);
+    g.destroy();
+  }
+
+  /** Runner slide/crouch frame — body low, legs extended */
+  private static generateRunnerSlide(scene: Phaser.Scene): void {
+    const g = this.gfx(scene);
+    // Crouched body (kurta) — wider and lower
+    g.fillStyle(0x2B5EA7);
+    g.fillRect(4, 30, 24, 12);
+    // Kurta neckline
+    g.fillStyle(0xD4A574);
+    g.fillTriangle(10, 30, 16, 33, 22, 30);
+    // Waist sash
+    g.fillStyle(0x8B0000);
+    g.fillRect(4, 36, 24, 2);
+    // Kullu border at hem
+    g.fillStyle(0x228B22);
+    g.fillRect(4, 40, 24, 2);
+    g.fillStyle(0xFFD700);
+    for (let x = 6; x < 26; x += 4) g.fillRect(x, 40, 2, 1);
+    // Head (lowered)
+    g.fillStyle(0xD4A574);
+    g.fillCircle(16, 27, 7);
+    // Topi (flatter, angled)
+    g.fillStyle(0xA52A2A);
+    g.fillTriangle(9, 27, 16, 19, 23, 27);
+    g.fillStyle(0xC0392B);
+    g.fillTriangle(12, 27, 16, 21, 16, 27);
+    g.fillStyle(0xFFD700);
+    g.fillRect(10, 25, 12, 2);
+    // Eyes
+    g.fillStyle(0x000000);
+    g.fillCircle(13, 26, 1.2);
+    g.fillCircle(19, 26, 1.2);
+    // Legs extended forward
+    g.fillStyle(0x3B3024);
+    g.fillRect(2, 42, 14, 5);
+    g.fillRect(18, 42, 10, 5);
+    // Jutti
+    g.fillStyle(0x5C3A1E);
+    g.fillRect(2, 45, 5, 2);
+    g.fillRect(24, 45, 4, 2);
+    g.generateTexture('runner-slide', 32, 48);
+    g.destroy();
+  }
+
+  /** Golden Monal — rare gold bird with flowing tail feathers */
+  private static generateGoldenMonal(scene: Phaser.Scene): void {
+    const g = this.gfx(scene);
+    // Body (gold ellipse)
+    g.fillStyle(0xFFD700);
+    g.fillEllipse(14, 14, 18, 14);
+    // Head (iridescent green)
+    g.fillStyle(0x2ECC71);
+    g.fillCircle(24, 8, 5);
+    // Eye
+    g.fillStyle(0x000000);
+    g.fillCircle(26, 7, 1);
+    // Beak
+    g.fillStyle(0xFF6600);
+    g.fillTriangle(29, 8, 32, 7, 29, 10);
+    // Crest (gold tuft on head)
+    g.fillStyle(0xFFAA00);
+    g.fillTriangle(22, 3, 24, 0, 26, 4);
+    // Tail feathers (3 flowing gold/green feathers)
+    g.fillStyle(0xFFD700);
+    g.fillTriangle(4, 12, 0, 22, 8, 18);
+    g.fillStyle(0x27AE60);
+    g.fillTriangle(6, 14, 0, 26, 10, 20);
+    g.fillStyle(0xFFAA00);
+    g.fillTriangle(3, 10, 0, 18, 7, 16);
+    // Wing detail
+    g.fillStyle(0xE6B800);
+    g.fillEllipse(12, 12, 10, 8);
+    // Shimmer highlight
+    g.fillStyle(0xFFFFFF, 0.4);
+    g.fillEllipse(16, 11, 6, 4);
+    g.generateTexture('golden-monal', 32, 28);
+    g.destroy();
+  }
+
+  /** Hadimba's Sprint power-up — red diamond with flame motif */
+  private static generateHadimbaPowerUp(scene: Phaser.Scene): void {
+    const g = this.gfx(scene);
+    // Red diamond background
+    g.fillStyle(0xCC0000);
+    g.fillTriangle(12, 0, 0, 12, 12, 24);
+    g.fillTriangle(12, 0, 24, 12, 12, 24);
+    // Orange flame
+    g.fillStyle(0xFF6600);
+    g.fillTriangle(8, 18, 12, 6, 16, 18);
+    // Yellow flame core
+    g.fillStyle(0xFFDD00);
+    g.fillTriangle(10, 18, 12, 10, 14, 18);
+    // Border
+    g.lineStyle(1, 0x800000);
+    g.beginPath();
+    g.moveTo(12, 0); g.lineTo(24, 12); g.lineTo(12, 24); g.lineTo(0, 12);
+    g.closePath();
+    g.strokePath();
+    g.generateTexture('hadimba-powerup', 24, 24);
+    g.destroy();
+  }
+
+  /** Bijli Mahadev's Lightning power-up — yellow bolt on dark circle */
+  private static generateBijliPowerUp(scene: Phaser.Scene): void {
+    const g = this.gfx(scene);
+    // Dark circle background
+    g.fillStyle(0x333333);
+    g.fillCircle(12, 12, 11);
+    // Yellow lightning bolt (zigzag polygon)
+    g.fillStyle(0xFFDD00);
+    g.fillTriangle(14, 2, 8, 12, 14, 10);
+    g.fillTriangle(10, 14, 16, 12, 10, 22);
+    // White highlight
+    g.fillStyle(0xFFFFFF, 0.3);
+    g.fillTriangle(13, 4, 10, 11, 13, 10);
+    g.generateTexture('bijli-powerup', 24, 24);
+    g.destroy();
+  }
+
+  /** Beas Kund Healing power-up — blue water droplet */
+  private static generateBeasPowerUp(scene: Phaser.Scene): void {
+    const g = this.gfx(scene);
+    // Water droplet shape
+    g.fillStyle(0x3498DB);
+    g.fillCircle(12, 14, 9);
+    g.fillTriangle(5, 10, 12, 2, 19, 10);
+    // Lighter highlight
+    g.fillStyle(0x85C1E9);
+    g.fillCircle(10, 12, 4);
+    // White shine
+    g.fillStyle(0xFFFFFF, 0.5);
+    g.fillCircle(9, 10, 2);
+    // Ripple lines at bottom
+    g.lineStyle(1, 0x2980B9);
+    g.beginPath();
+    g.arc(12, 20, 5, 0.3, Math.PI - 0.3);
+    g.strokePath();
+    g.beginPath();
+    g.arc(12, 22, 7, 0.5, Math.PI - 0.5);
+    g.strokePath();
+    g.generateTexture('beas-powerup', 24, 24);
+    g.destroy();
+  }
+
+  /** Weather particle textures */
+  private static generateWeatherParticles(scene: Phaser.Scene): void {
+    // Rain streak (blue 2x6)
+    const gr = this.gfx(scene);
+    gr.fillStyle(0x6699CC);
+    gr.fillRect(0, 0, 2, 6);
+    gr.generateTexture('particle-rain', 2, 6);
+    gr.destroy();
+
+    // Snow particle (white 3x3 circle)
+    const gs = this.gfx(scene);
+    gs.fillStyle(0xFFFFFF);
+    gs.fillCircle(2, 2, 2);
+    gs.generateTexture('particle-snow', 4, 4);
+    gs.destroy();
+  }
+
+  /** Star particle for night sky */
+  private static generateStarParticle(scene: Phaser.Scene): void {
+    const g = this.gfx(scene);
+    g.fillStyle(0xFFFFFF);
+    g.fillRect(0, 0, 2, 2);
+    g.generateTexture('particle-star', 2, 2);
     g.destroy();
   }
 }

@@ -1,12 +1,13 @@
 import Phaser from 'phaser';
-import { GROUND_Y, APPLE_SCORE_BONUS, FEATHER_SCORE_BONUS, DHAM_SCORE_BONUS } from '../config';
+import { GROUND_Y, APPLE_SCORE_BONUS, FEATHER_SCORE_BONUS, DHAM_SCORE_BONUS, GOLDEN_MONAL_SCORE } from '../config';
 
-export type CollectibleType = 'apple' | 'monal-feather' | 'dham-plate';
+export type CollectibleType = 'apple' | 'monal-feather' | 'dham-plate' | 'golden-monal';
 
 const COLLECTIBLE_CONFIG: Record<CollectibleType, { textureKey: string; width: number; height: number; points: number }> = {
   'apple': { textureKey: 'apple', width: 24, height: 26, points: APPLE_SCORE_BONUS },
   'monal-feather': { textureKey: 'monal-feather', width: 16, height: 24, points: FEATHER_SCORE_BONUS },
   'dham-plate': { textureKey: 'dham-plate', width: 28, height: 24, points: DHAM_SCORE_BONUS },
+  'golden-monal': { textureKey: 'golden-monal', width: 32, height: 28, points: GOLDEN_MONAL_SCORE },
 };
 
 const COLLECTIBLE_TYPES: CollectibleType[] = ['apple', 'apple', 'apple', 'monal-feather', 'monal-feather', 'dham-plate'];
@@ -14,6 +15,7 @@ const COLLECTIBLE_TYPES: CollectibleType[] = ['apple', 'apple', 'apple', 'monal-
 export class Collectible extends Phaser.Physics.Arcade.Sprite {
   collectibleType: CollectibleType;
   pointValue: number;
+  isGolden: boolean;
 
   constructor(scene: Phaser.Scene, x: number, type?: CollectibleType) {
     const chosenType = type || Phaser.Utils.Array.GetRandom(COLLECTIBLE_TYPES);
@@ -23,6 +25,7 @@ export class Collectible extends Phaser.Physics.Arcade.Sprite {
 
     this.collectibleType = chosenType;
     this.pointValue = config.points;
+    this.isGolden = chosenType === 'golden-monal';
 
     scene.add.existing(this);
     scene.physics.add.existing(this);

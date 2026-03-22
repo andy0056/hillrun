@@ -23,6 +23,13 @@ import {
   TEXT_RESOLUTION,
   ASSET_SCALE,
   SCORE_CELEBRATION_INTERVAL,
+  REVIVE_COST,
+  REVIVE_INVINCIBILITY,
+  GOLDEN_MONAL_CHANCE,
+  SPRINT_DURATION,
+  LIGHTNING_CHARGES,
+  HEALING_DURATION,
+  HEALING_SPEED_MULT,
 } from '../config';
 import { Player } from '../objects/Player';
 import { Obstacle, ObstacleType } from '../objects/Obstacle';
@@ -32,6 +39,10 @@ import { ParallaxBackground } from '../objects/ParallaxBackground';
 import { ScoreManager } from '../utils/ScoreManager';
 import { SoundGenerator } from '../utils/SoundGenerator';
 import { EffectsManager } from '../utils/EffectsManager';
+import { WeatherManager } from '../utils/WeatherManager';
+import { DayCycleManager } from '../utils/DayCycleManager';
+import { BadgeManager } from '../utils/BadgeManager';
+import { CostumeManager } from '../utils/CostumeManager';
 
 const OBSTACLE_TYPES: ObstacleType[] = ['pothole', 'monkey', 'cow', 'yak', 'landslide', 'temple-bell'];
 
@@ -49,6 +60,7 @@ export class GameScene extends Phaser.Scene {
   private muteBtn!: Phaser.GameObjects.Text;
   private comboText!: Phaser.GameObjects.Text;
   private shieldText!: Phaser.GameObjects.Text;
+  private appleText!: Phaser.GameObjects.Text;
   private kulluBorder!: Phaser.GameObjects.TileSprite;
   private isGameOver!: boolean;
   private obstacleTimer!: Phaser.Time.TimerEvent | null;
@@ -58,6 +70,8 @@ export class GameScene extends Phaser.Scene {
   private wasAirborne!: boolean;
   private lastMilestone!: number;
   private effects!: EffectsManager;
+  private weather!: WeatherManager;
+  private dayCycle!: DayCycleManager;
   private currentZone!: number;
 
   // Combo state
@@ -72,6 +86,24 @@ export class GameScene extends Phaser.Scene {
   // Score celebration
   private lastScoreCelebration!: number;
 
+  // Revive state
+  private hasRevived!: boolean;
+  private showingRevivePrompt!: boolean;
+
+  // Swipe detection
+  private pointerStartY!: number;
+  private pointerStartTime!: number;
+
+  // Devta Blessings state
+  private isSprintActive!: boolean;
+  private sprintTimer!: number;
+  private sprintOverlay!: Phaser.GameObjects.Rectangle | null;
+  private lightningCharges!: number;
+  private lightningOverlay!: Phaser.GameObjects.Rectangle | null;
+  private isHealingActive!: boolean;
+  private healingTimer!: number;
+  private healingOverlay!: Phaser.GameObjects.Rectangle | null;
+  private preHealingSpeed!: number;
 
   constructor() {
     super({ key: 'GameScene' });
@@ -90,6 +122,22 @@ export class GameScene extends Phaser.Scene {
     this.shieldOverlay = null;
     this.currentZone = 0;
     this.lastScoreCelebration = 0;
+    this.hasRevived = false;
+    this.showingRevivePrompt = false;
+    this.pointerStartY = 0;
+    this.pointerStartTime = 0;
+
+    // Devta Blessings reset
+    this.isSprintActive = false;
+    this.sprintTimer = 0;
+    this.sprintOverlay = null;
+    this.lightningCharges = 0;
+    this.lightningOverlay = null;
+    this.isHealingActive = false;
+    this.healingTimer = 0;
+    this.healingOverlay = null;
+    this.preHealingSpeed = 0;
+
     ScoreManager.resetScore();
 
     // Set world bounds so player lands on ground
@@ -101,13 +149,19 @@ export class GameScene extends Phaser.Scene {
     // Effects manager (particles, visual feedback)
     this.effects = new EffectsManager(this);
 
+    // Weather & day cycle
+    this.weather = new WeatherManager(this);
+    this.weather.setZoneWeather(0);
+    this.dayCycle = new DayCycleManager(this);
+
     // Kullu border at top
     const tS = 1 / ASSET_SCALE;
     this.kulluBorder = this.add.tileSprite(0, 0, GAME_WIDTH, 8, 'kullu-border')
       .setOrigin(0, 0).setDepth(9).setAlpha(0.8).setTileScale(tS, tS);
 
-    // Player
-    this.player = new Player(this, 80);
+    // Player (with selected costume)
+    const texturePrefix = CostumeManager.getTexturePrefix();
+    this.player = new Player(this, 80, texturePrefix);
 
     // Groups (gravity must be disabled so items don't fall through the road)
     this.obstacles = this.physics.add.group({ allowGravity: false });
@@ -119,12 +173,28 @@ export class GameScene extends Phaser.Scene {
     this.physics.add.overlap(this.player, this.collectibles, this.handleCollectibleCollect, undefined, this);
     this.physics.add.overlap(this.player, this.powerups, this.handlePowerUpCollect, undefined, this);
 
-    // Input
-    this.input.on('pointerdown', () => {
-      if (!this.isGameOver) this.player.jump();
+    // Input — swipe detection for slide vs jump
+    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      if (this.isGameOver || this.showingRevivePrompt) return;
+      this.pointerStartY = pointer.y;
+      this.pointerStartTime = Date.now();
+    });
+    this.input.on('pointerup', (pointer: Phaser.Input.Pointer) => {
+      if (this.isGameOver || this.showingRevivePrompt) return;
+      const dy = pointer.y - this.pointerStartY;
+      const dt = Date.now() - this.pointerStartTime;
+      if (dy > 40 && dt < 300) {
+        // Swipe down → slide
+        this.player.slide();
+      } else {
+        this.player.jump();
+      }
     });
     this.input.keyboard?.on('keydown-SPACE', () => {
-      if (!this.isGameOver) this.player.jump();
+      if (!this.isGameOver && !this.showingRevivePrompt) this.player.jump();
+    });
+    this.input.keyboard?.on('keydown-DOWN', () => {
+      if (!this.isGameOver && !this.showingRevivePrompt) this.player.slide();
     });
 
     // HUD
@@ -167,6 +237,16 @@ export class GameScene extends Phaser.Scene {
       resolution: TEXT_RESOLUTION,
     }).setDepth(10).setAlpha(0);
 
+    // Apple count HUD
+    this.appleText = this.add.text(10, 50, '🍎 0', {
+      fontSize: '12px',
+      fontFamily: 'Arial',
+      color: '#FF6666',
+      stroke: '#000000',
+      strokeThickness: 2,
+      resolution: TEXT_RESOLUTION,
+    }).setDepth(10);
+
     // Shield indicator (hidden until shielded)
     this.shieldText = this.add.text(GAME_WIDTH / 2, 12, '🛡️ SHAWL SHIELD', {
       fontSize: '12px',
@@ -192,8 +272,10 @@ export class GameScene extends Phaser.Scene {
   update(_time: number, delta: number): void {
     if (this.isGameOver) return;
 
-    // Speed ramp
+    // Speed ramp (respect healing slow-mo)
+    const effectiveSpeedMult = this.isHealingActive ? HEALING_SPEED_MULT : (this.isSprintActive ? 2 : 1);
     this.currentSpeed = Math.min(this.currentSpeed + SPEED_INCREMENT * (delta / 16.67), MAX_SPEED);
+    const effectiveSpeed = this.currentSpeed * effectiveSpeedMult;
 
     // Speed milestone check
     const currentMilestone = Math.floor(this.currentSpeed / SPEED_MILESTONE_INTERVAL);
@@ -201,13 +283,20 @@ export class GameScene extends Phaser.Scene {
       this.lastMilestone = currentMilestone;
       SoundGenerator.playMilestone();
       this.effects.showSpeedUp();
+      // Badge: speed demon
+      if (this.currentSpeed >= MAX_SPEED) {
+        BadgeManager.updateStat('reachedMaxSpeed', true);
+      }
     }
 
     // Background scroll
-    this.background.update(this.currentSpeed, delta);
+    this.background.update(effectiveSpeed, delta);
+
+    // Day cycle
+    this.dayCycle.update(delta);
 
     // Kullu border scroll (subtle, slower)
-    this.kulluBorder.tilePositionX += this.currentSpeed * 0.2 * (delta / 1000);
+    this.kulluBorder.tilePositionX += effectiveSpeed * 0.2 * (delta / 1000);
 
     // Distance score
     ScoreManager.addScore(delta / 100);
@@ -222,11 +311,13 @@ export class GameScene extends Phaser.Scene {
     if (targetZone !== this.currentZone) {
       this.currentZone = targetZone;
       this.background.setZone(targetZone);
+      this.weather.setZoneWeather(targetZone);
       this.effects.showZoneName(ZONE_NAMES[targetZone]);
       this.effects.showNatiCelebration();
       SoundGenerator.playMilestone();
-      // Update celebration tracker so we don't double-celebrate at zone thresholds
       this.lastScoreCelebration = Math.floor(score / SCORE_CELEBRATION_INTERVAL);
+      // Badge: Spiti Explorer
+      BadgeManager.updateStat('highestZone', targetZone);
     }
 
     // 500-point score celebrations
@@ -236,6 +327,9 @@ export class GameScene extends Phaser.Scene {
       this.effects.showScoreCelebration(celebrationMilestone * SCORE_CELEBRATION_INTERVAL);
       SoundGenerator.playCelebration();
     }
+
+    // Player slide update
+    this.player.updateSlide(delta);
 
     // Landing detection
     const body = this.player.body as Phaser.Physics.Arcade.Body;
@@ -252,7 +346,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     // Update run animation speed
-    this.player.updateRunSpeed(this.currentSpeed);
+    this.player.updateRunSpeed(effectiveSpeed);
 
     // Combo timer countdown
     if (this.comboCount > 0) {
@@ -269,31 +363,53 @@ export class GameScene extends Phaser.Scene {
       if (this.shieldTimer <= 0) {
         this.removeShield();
       } else if (this.shieldOverlay) {
-        // Pulse the shield overlay
         this.shieldOverlay.setPosition(this.player.x, this.player.y);
-        // Flash when about to expire (< 2 seconds)
         if (this.shieldTimer < 2000) {
           this.shieldOverlay.setAlpha(Math.sin(Date.now() / 100) * 0.15 + 0.15);
         }
       }
     }
 
+    // Sprint timer
+    if (this.isSprintActive) {
+      this.sprintTimer -= delta;
+      if (this.sprintOverlay) this.sprintOverlay.setPosition(this.player.x, this.player.y);
+      if (this.sprintTimer <= 0) {
+        this.endSprint();
+      }
+    }
+
+    // Healing timer
+    if (this.isHealingActive) {
+      this.healingTimer -= delta;
+      if (this.healingOverlay) this.healingOverlay.setPosition(this.player.x, this.player.y);
+      if (this.healingTimer <= 0) {
+        this.endHealing();
+      }
+    }
+
+    // Lightning overlay follows player
+    if (this.lightningCharges > 0 && this.lightningOverlay) {
+      this.lightningOverlay.setPosition(this.player.x, this.player.y);
+      this.lightningOverlay.setAlpha(Math.sin(Date.now() / 80) * 0.1 + 0.15);
+    }
+
     // Update obstacle speeds & cleanup
     this.obstacles.getChildren().forEach((obj) => {
       const obs = obj as Obstacle;
-      obs.setSpeed(this.currentSpeed);
+      obs.setSpeed(effectiveSpeed);
       if (obs.x < -70) obs.destroy();
     });
 
     this.collectibles.getChildren().forEach((obj) => {
       const c = obj as Collectible;
-      c.setSpeed(this.currentSpeed);
+      c.setSpeed(effectiveSpeed);
       if (c.x < -30) c.destroy();
     });
 
     this.powerups.getChildren().forEach((obj) => {
       const p = obj as PowerUp;
-      p.setSpeed(this.currentSpeed);
+      p.setSpeed(effectiveSpeed);
       if (p.x < -30) p.destroy();
     });
   }
@@ -355,6 +471,24 @@ export class GameScene extends Phaser.Scene {
   }
 
   private spawnCollectible(): void {
+    // Golden Monal rare spawn
+    if (Math.random() < GOLDEN_MONAL_CHANCE) {
+      const monal = new Collectible(this, GAME_WIDTH + 30, 'golden-monal');
+      this.collectibles.add(monal);
+      (monal.body as Phaser.Physics.Arcade.Body).setAllowGravity(false);
+      monal.setSpeed(this.currentSpeed);
+      // Flying sine-wave motion
+      this.tweens.add({
+        targets: monal,
+        y: monal.y - 30,
+        duration: 600,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      });
+      return;
+    }
+
     const collectible = new Collectible(this, GAME_WIDTH + 30);
     this.collectibles.add(collectible);
     (collectible.body as Phaser.Physics.Arcade.Body).setAllowGravity(false);
@@ -362,7 +496,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private spawnPowerUp(): void {
-    if (this.isShielded) return; // Don't spawn if already shielded
+    // Don't spawn if any power-up effect is active
+    if (this.isShielded || this.isSprintActive || this.lightningCharges > 0 || this.isHealingActive) return;
     const powerup = new PowerUp(this, GAME_WIDTH + 30);
     this.powerups.add(powerup);
     (powerup.body as Phaser.Physics.Arcade.Body).setAllowGravity(false);
@@ -370,13 +505,30 @@ export class GameScene extends Phaser.Scene {
   }
 
   private handleObstacleHit(): void {
-    if (this.isGameOver) return;
+    if (this.isGameOver || this.showingRevivePrompt) return;
 
-    // If shielded, absorb the hit
-    if (this.isShielded) {
-      this.removeShield();
+    // Lightning charges auto-destroy obstacles
+    if (this.lightningCharges > 0) {
+      this.lightningCharges--;
+      SoundGenerator.playLightning();
+      const children = this.obstacles.getChildren() as Obstacle[];
+      const closest = children.reduce((min, o) =>
+        Math.abs(o.x - this.player.x) < Math.abs(min.x - this.player.x) ? o : min,
+        children[0]
+      );
+      if (closest && Math.abs(closest.x - this.player.x) < 60) {
+        this.effects.emitLightningCrackle(closest.x, closest.y);
+        closest.destroy();
+      }
+      if (this.lightningCharges <= 0) {
+        this.removeLightning();
+      }
+      return;
+    }
+
+    // Sprint invincibility
+    if (this.isSprintActive) {
       this.effects.shakeScreen();
-      // Destroy the obstacle that was hit
       const children = this.obstacles.getChildren() as Obstacle[];
       const closest = children.reduce((min, o) =>
         Math.abs(o.x - this.player.x) < Math.abs(min.x - this.player.x) ? o : min,
@@ -389,7 +541,139 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
+    // If shielded, absorb the hit
+    if (this.isShielded) {
+      this.removeShield();
+      BadgeManager.incrementStat('totalShieldsUsed');
+      this.effects.shakeScreen();
+      const children = this.obstacles.getChildren() as Obstacle[];
+      const closest = children.reduce((min, o) =>
+        Math.abs(o.x - this.player.x) < Math.abs(min.x - this.player.x) ? o : min,
+        children[0]
+      );
+      if (closest && Math.abs(closest.x - this.player.x) < 60) {
+        this.effects.emitCollectSparkle(closest.x, closest.y);
+        closest.destroy();
+      }
+      return;
+    }
+
+    // Revive check
+    if (!this.hasRevived && ScoreManager.getApples() >= REVIVE_COST) {
+      this.showRevivePrompt();
+      return;
+    }
+
+    this.gameOver();
+  }
+
+  private showRevivePrompt(): void {
+    this.showingRevivePrompt = true;
+
+    // Pause game momentarily
+    this.physics.pause();
+
+    // Dim overlay
+    const dimBg = this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x000000, 0.4).setDepth(18);
+
+    // Revive button
+    const reviveBtn = this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 10, 200, 50, 0x27AE60, 1)
+      .setInteractive({ useHandCursor: true }).setDepth(19);
+    const reviveText = this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 10, `Revive? (${REVIVE_COST} 🍎)`, {
+      fontSize: '16px',
+      fontFamily: 'Arial Black, Arial',
+      color: '#FFFFFF',
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(0.5).setDepth(20);
+
+    // Countdown text
+    let countdown = 3;
+    const countdownText = this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 30, `${countdown}`, {
+      fontSize: '20px',
+      fontFamily: 'Arial Black, Arial',
+      color: '#FFFFFF',
+      stroke: '#000000',
+      strokeThickness: 2,
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(0.5).setDepth(20);
+
+    const cleanup = () => {
+      dimBg.destroy();
+      reviveBtn.destroy();
+      reviveText.destroy();
+      countdownText.destroy();
+      if (countdownTimer) countdownTimer.destroy();
+    };
+
+    // Revive on tap
+    reviveBtn.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      pointer.event.stopPropagation();
+      cleanup();
+      this.executeRevive();
+    });
+
+    // Countdown timer
+    const countdownTimer = this.time.addEvent({
+      delay: 1000,
+      repeat: 2,
+      callback: () => {
+        countdown--;
+        if (countdown <= 0) {
+          cleanup();
+          this.showingRevivePrompt = false;
+          this.physics.resume();
+          this.gameOver();
+        } else {
+          countdownText.setText(`${countdown}`);
+        }
+      },
+    });
+  }
+
+  private executeRevive(): void {
+    ScoreManager.spendApples(REVIVE_COST);
+    this.hasRevived = true;
+    this.showingRevivePrompt = false;
+    this.appleText.setText(`🍎 ${ScoreManager.getApples()}`);
+
+    // Resume physics
+    this.physics.resume();
+
+    // Grant temporary invincibility
+    this.isShielded = true;
+    this.shieldTimer = REVIVE_INVINCIBILITY;
+    this.shieldOverlay = this.add.rectangle(
+      this.player.x, this.player.y,
+      36, 52, 0x44FF44, 0.3
+    ).setDepth(4);
+    this.shieldText.setText('💚 REVIVED!').setAlpha(1);
+
+    // Destroy nearest obstacle
+    const children = this.obstacles.getChildren() as Obstacle[];
+    if (children.length > 0) {
+      const closest = children.reduce((min, o) =>
+        Math.abs(o.x - this.player.x) < Math.abs(min.x - this.player.x) ? o : min,
+        children[0]
+      );
+      if (closest && Math.abs(closest.x - this.player.x) < 80) {
+        closest.destroy();
+      }
+    }
+
+    SoundGenerator.playRevive();
+    this.effects.showFloatingScore(this.player.x, this.player.y - 20, -REVIVE_COST);
+
+    // Badge: Survivor
+    BadgeManager.updateStat('usedRevive', true);
+  }
+
+  private gameOver(): void {
     this.isGameOver = true;
+
+    // End active power-ups
+    if (this.isSprintActive) this.endSprint();
+    if (this.isHealingActive) this.endHealing();
+    if (this.lightningCharges > 0) this.removeLightning();
 
     // Sound & effects
     SoundGenerator.playDeath();
@@ -417,13 +701,24 @@ export class GameScene extends Phaser.Scene {
       (obj as PowerUp).setSpeed(0);
     });
 
-    // Save best score
+    // Save best score & update badge stats
     ScoreManager.saveBestScore();
+    BadgeManager.updateStat('bestScore', ScoreManager.getScore());
+
+    // Check badges
+    const { newBadges } = BadgeManager.checkAndUnlock();
+
+    // Cleanup weather
+    this.weather.destroy();
+    this.dayCycle.destroy();
 
     // Fade out then transition
     this.cameras.main.fadeOut(400, 0, 0, 0);
     this.cameras.main.once('camerafadeoutcomplete', () => {
-      this.scene.start('GameOverScene', { score: ScoreManager.getScore() });
+      this.scene.start('GameOverScene', {
+        score: ScoreManager.getScore(),
+        newBadges: newBadges.map(b => ({ name: b.name, icon: b.icon })),
+      });
     });
   }
 
@@ -432,7 +727,29 @@ export class GameScene extends Phaser.Scene {
     const cx = c.x;
     const cy = c.y;
     const basePoints = c.pointValue;
+    const isGolden = c.isGolden;
+    const collectibleType = c.collectibleType;
     c.destroy();
+
+    // Golden Monal — special handling (no combo multiplier)
+    if (isGolden) {
+      ScoreManager.addScore(basePoints);
+      SoundGenerator.playGoldenMonal();
+      this.effects.showGoldenMonalEffect(cx, cy);
+      BadgeManager.updateStat('caughtGoldenMonal', true);
+      return;
+    }
+
+    // Track apple collection for revive system + badges
+    if (collectibleType === 'apple') {
+      ScoreManager.addApples(1);
+      this.appleText.setText(`🍎 ${ScoreManager.getApples()}`);
+      BadgeManager.incrementStat('totalApples');
+    } else if (collectibleType === 'monal-feather') {
+      BadgeManager.incrementStat('totalFeathers');
+    } else if (collectibleType === 'dham-plate') {
+      BadgeManager.incrementStat('totalDhamPlates');
+    }
 
     // Combo system
     this.comboCount++;
@@ -440,6 +757,9 @@ export class GameScene extends Phaser.Scene {
     const multiplier = Math.min(this.comboCount, COMBO_MAX_MULTIPLIER);
     const score = basePoints * multiplier;
     ScoreManager.addScore(score);
+
+    // Badge: Combo King
+    BadgeManager.updateStat('maxCombo', multiplier);
 
     // Sound (pitch rises with combo)
     const pitchMultiplier = Math.pow(2, (multiplier - 1) / 12);
@@ -469,46 +789,97 @@ export class GameScene extends Phaser.Scene {
     const p = powerup as PowerUp;
     const px = p.x;
     const py = p.y;
+    const type = p.powerUpType;
     p.destroy();
 
-    // Activate shield
+    // Sound & effects
+    this.effects.emitCollectSparkle(px, py);
+
+    switch (type) {
+      case 'shawl':
+        this.activateShawl();
+        break;
+      case 'hadimba-sprint':
+        this.activateSprint();
+        break;
+      case 'bijli-lightning':
+        this.activateLightning();
+        break;
+      case 'beas-healing':
+        this.activateHealing();
+        break;
+    }
+  }
+
+  private activateShawl(): void {
     this.isShielded = true;
     this.shieldTimer = SHIELD_DURATION;
-    this.shieldText.setAlpha(1);
-
-    // Visual overlay (blue tint rectangle around player)
+    this.shieldText.setText('🛡️ SHAWL SHIELD').setAlpha(1);
     this.shieldOverlay = this.add.rectangle(
       this.player.x, this.player.y,
       36, 52, 0x66CCFF, 0.25
     ).setDepth(4);
-
-    // Sound & effects
     SoundGenerator.playPowerUp();
-    this.effects.emitCollectSparkle(px, py);
-    this.effects.showFloatingScore(px, py, 0);
+    this.effects.showPowerUpText('🧣 Kullu Shawl!', '#FF6666');
+  }
 
-    // Flash text
-    const shawlText = this.add.text(
-      this.cameras.main.centerX,
-      this.cameras.main.centerY - 30,
-      '🧣 Kullu Shawl!',
-      {
-        fontSize: '18px',
-        fontFamily: 'Arial Black, Arial',
-        color: '#FF6666',
-        stroke: '#000000',
-        strokeThickness: 3,
-        resolution: TEXT_RESOLUTION,
-      }
-    ).setOrigin(0.5).setDepth(15);
+  private activateSprint(): void {
+    this.isSprintActive = true;
+    this.sprintTimer = SPRINT_DURATION;
+    this.sprintOverlay = this.add.rectangle(
+      this.player.x, this.player.y,
+      36, 52, 0xFF4444, 0.25
+    ).setDepth(4);
+    SoundGenerator.playSprint();
+    this.effects.showPowerUpText('🔥 Hadimba\'s Sprint!', '#FF4444');
+  }
 
-    this.tweens.add({
-      targets: shawlText,
-      alpha: 0,
-      y: this.cameras.main.centerY - 50,
-      duration: 1000,
-      onComplete: () => shawlText.destroy(),
-    });
+  private endSprint(): void {
+    this.isSprintActive = false;
+    this.sprintTimer = 0;
+    if (this.sprintOverlay) {
+      this.sprintOverlay.destroy();
+      this.sprintOverlay = null;
+    }
+  }
+
+  private activateLightning(): void {
+    this.lightningCharges = LIGHTNING_CHARGES;
+    this.lightningOverlay = this.add.rectangle(
+      this.player.x, this.player.y,
+      36, 52, 0xFFDD00, 0.2
+    ).setDepth(4);
+    SoundGenerator.playLightning();
+    this.effects.showPowerUpText('⚡ Bijli Mahadev!', '#FFDD00');
+  }
+
+  private removeLightning(): void {
+    this.lightningCharges = 0;
+    if (this.lightningOverlay) {
+      this.lightningOverlay.destroy();
+      this.lightningOverlay = null;
+    }
+  }
+
+  private activateHealing(): void {
+    this.isHealingActive = true;
+    this.healingTimer = HEALING_DURATION;
+    this.preHealingSpeed = this.currentSpeed;
+    this.healingOverlay = this.add.rectangle(
+      this.player.x, this.player.y,
+      36, 52, 0x3498DB, 0.25
+    ).setDepth(4);
+    SoundGenerator.playHealing();
+    this.effects.showPowerUpText('💧 Beas Kund Healing!', '#3498DB');
+  }
+
+  private endHealing(): void {
+    this.isHealingActive = false;
+    this.healingTimer = 0;
+    if (this.healingOverlay) {
+      this.healingOverlay.destroy();
+      this.healingOverlay = null;
+    }
   }
 
   private removeShield(): void {
