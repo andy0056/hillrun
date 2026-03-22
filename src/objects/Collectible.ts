@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { GROUND_Y, APPLE_SCORE_BONUS, FEATHER_SCORE_BONUS, DHAM_SCORE_BONUS, GOLDEN_MONAL_SCORE } from '../config';
+import { GROUND_Y, APPLE_SCORE_BONUS, FEATHER_SCORE_BONUS, DHAM_SCORE_BONUS, GOLDEN_MONAL_SCORE, ASSET_SCALE } from '../config';
 
 export type CollectibleType = 'apple' | 'monal-feather' | 'dham-plate' | 'golden-monal';
 
@@ -36,7 +36,13 @@ export class Collectible extends Phaser.Physics.Arcade.Sprite {
     const body = this.body as Phaser.Physics.Arcade.Body;
     body.setAllowGravity(false);
     body.setImmovable(true);
-    body.setSize(config.width, config.height);
+    // Enlarge hitbox 30% for forgiving collisions + center on 2x texture
+    const bw = Math.round(config.width * 1.3);
+    const bh = Math.round(config.height * 1.3);
+    const texW = config.width * ASSET_SCALE;
+    const texH = config.height * ASSET_SCALE;
+    body.setSize(bw, bh);
+    body.setOffset((texW - bw) / 2, (texH - bh) / 2);
   }
 
   setSpeed(speed: number): void {

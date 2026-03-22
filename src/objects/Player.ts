@@ -17,8 +17,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
     const body = this.body as Phaser.Physics.Arcade.Body;
     body.setCollideWorldBounds(true);
-    body.setSize(20, 44);
-    body.setOffset(6, 4);
+    body.setSize(24, 44);
+    body.setOffset(4, 4);
 
     // Create animations
     if (!scene.anims.exists('run')) {
@@ -91,8 +91,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.slideTimer = SLIDE_DURATION;
 
     // Shrink collision body — keep feet at ground level
-    body.setSize(20, SLIDE_BODY_HEIGHT);
-    body.setOffset(6, 48 - SLIDE_BODY_HEIGHT); // Offset to keep at ground
+    body.setSize(24, SLIDE_BODY_HEIGHT);
+    body.setOffset(4, 48 - SLIDE_BODY_HEIGHT); // Offset to keep at ground
 
     this.play('slide');
     this.setDisplaySize(32, 48); // Keep display size, the sprite itself looks crouched
@@ -110,8 +110,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this._isSliding = false;
     this.slideTimer = 0;
     const body = this.body as Phaser.Physics.Arcade.Body;
-    body.setSize(20, 44);
-    body.setOffset(6, 4);
+    body.setSize(24, 44);
+    body.setOffset(4, 4);
     this.play('run');
   }
 

@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { GROUND_Y } from '../config';
+import { GROUND_Y, ASSET_SCALE } from '../config';
 
 export type PowerUpType = 'shawl' | 'hadimba-sprint' | 'bijli-lightning' | 'beas-healing';
 
@@ -32,7 +32,11 @@ export class PowerUp extends Phaser.Physics.Arcade.Sprite {
     const body = this.body as Phaser.Physics.Arcade.Body;
     body.setAllowGravity(false);
     body.setImmovable(true);
-    body.setSize(24, 24);
+    // Enlarge hitbox + center on 2x texture
+    const bSize = 30;
+    const texSize = 24 * ASSET_SCALE;
+    body.setSize(bSize, bSize);
+    body.setOffset((texSize - bSize) / 2, (texSize - bSize) / 2);
   }
 
   setSpeed(speed: number): void {

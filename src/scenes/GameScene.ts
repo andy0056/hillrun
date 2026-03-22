@@ -173,21 +173,20 @@ export class GameScene extends Phaser.Scene {
     this.physics.add.overlap(this.player, this.collectibles, this.handleCollectibleCollect, undefined, this);
     this.physics.add.overlap(this.player, this.powerups, this.handlePowerUpCollect, undefined, this);
 
-    // Input — swipe detection for slide vs jump
+    // Input — jump on tap (immediate), slide on swipe-down
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       if (this.isGameOver || this.showingRevivePrompt) return;
       this.pointerStartY = pointer.y;
       this.pointerStartTime = Date.now();
+      this.player.jump(); // Jump immediately on touch
     });
     this.input.on('pointerup', (pointer: Phaser.Input.Pointer) => {
       if (this.isGameOver || this.showingRevivePrompt) return;
       const dy = pointer.y - this.pointerStartY;
       const dt = Date.now() - this.pointerStartTime;
       if (dy > 40 && dt < 300) {
-        // Swipe down → slide
+        // Swipe down → slide (only triggers if on ground)
         this.player.slide();
-      } else {
-        this.player.jump();
       }
     });
     this.input.keyboard?.on('keydown-SPACE', () => {
