@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { GAME_WIDTH, GAME_HEIGHT, TEXT_RESOLUTION, ASSET_SCALE } from '../config';
+import { GAME_WIDTH, GAME_HEIGHT, TEXT_RESOLUTION, ASSET_SCALE, getChallengeScore } from '../config';
 import { ScoreManager } from '../utils/ScoreManager';
 import { SoundGenerator } from '../utils/SoundGenerator';
 
@@ -93,7 +93,7 @@ export class MenuScene extends Phaser.Scene {
     // Best score
     const best = ScoreManager.getBestScore();
     if (best > 0) {
-      this.add.text(GAME_WIDTH / 2, 390, `🏆 Best: ${best}`, {
+      this.add.text(GAME_WIDTH / 2, 380, `🏆 Best: ${best}`, {
         fontSize: '16px',
         fontFamily: 'Arial',
         color: '#5A5A5A',
@@ -101,8 +101,31 @@ export class MenuScene extends Phaser.Scene {
       }).setOrigin(0.5);
     }
 
+    // Challenge display (if ?challenge=XXX in URL)
+    const challenge = getChallengeScore();
+    if (challenge !== null) {
+      const challengeText = this.add.text(GAME_WIDTH / 2, 410, `🎯 Challenge: Beat ${challenge.toLocaleString()}!`, {
+        fontSize: '14px',
+        fontFamily: 'Arial Black, Arial',
+        color: '#FFD700',
+        stroke: '#000000',
+        strokeThickness: 2,
+        resolution: TEXT_RESOLUTION,
+      }).setOrigin(0.5);
+
+      this.tweens.add({
+        targets: challengeText,
+        scaleX: 1.08,
+        scaleY: 1.08,
+        duration: 700,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      });
+    }
+
     // ─── How to Play section ───
-    const howY = 440;
+    const howY = challenge !== null ? 450 : 440;
 
     this.add.text(GAME_WIDTH / 2, howY, 'HOW TO PLAY', {
       fontSize: '11px',

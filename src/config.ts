@@ -55,6 +55,15 @@ export const TEXT_RESOLUTION = Math.min(window.devicePixelRatio || 1, 3);
 // Asset upscale factor (sprites generated at Nx for high-DPI crispness)
 export const ASSET_SCALE = 2;
 
+// Challenge system (viral sharing)
+export function getChallengeScore(): number | null {
+  const params = new URLSearchParams(window.location.search);
+  const c = params.get('challenge');
+  if (!c) return null;
+  const score = parseInt(c, 10);
+  return isNaN(score) || score <= 0 ? null : score;
+}
+
 export function createGameConfig(scenes: Phaser.Types.Scenes.SceneType[]): Phaser.Types.Core.GameConfig {
   return {
     type: Phaser.AUTO,
