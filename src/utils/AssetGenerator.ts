@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { GAME_WIDTH, GAME_HEIGHT } from '../config';
+import { GAME_WIDTH, GAME_HEIGHT, ASSET_SCALE } from '../config';
 
 export class AssetGenerator {
   /** Create an offscreen graphics object (not added to display list) */
@@ -38,6 +38,37 @@ export class AssetGenerator {
     this.generateTreesSpiti(scene);
     this.generateGroundSpiti(scene);
     this.generateParticles(scene);
+    // Upscale sprite textures for high-DPI crispness
+    this.upscaleTextures(scene);
+  }
+
+  /** Upscale sprite textures to 2x using nearest-neighbor for crisp rendering on high-DPI displays */
+  private static upscaleTextures(scene: Phaser.Scene): void {
+    const S = ASSET_SCALE;
+    const keys = [
+      'runner', 'runner-run-0', 'runner-run-1', 'runner-run-2', 'runner-jump', 'runner-dead',
+      'pothole', 'monkey', 'cow', 'yak', 'landslide', 'temple-bell',
+      'apple', 'monal-feather', 'dham-plate', 'shawl-powerup',
+      'kullu-border', 'nati-dancer-0', 'nati-dancer-1',
+      'ground', 'ground-shimla', 'ground-spiti',
+      'particle-dust', 'particle-sparkle',
+    ];
+    for (const key of keys) {
+      const tex = scene.textures.get(key);
+      if (!tex || tex.key === '__MISSING') continue;
+      const srcCanvas = tex.getSourceImage() as HTMLCanvasElement;
+      if (!srcCanvas || !srcCanvas.width) continue;
+      const origW = srcCanvas.width;
+      const origH = srcCanvas.height;
+      const upCanvas = document.createElement('canvas');
+      upCanvas.width = origW * S;
+      upCanvas.height = origH * S;
+      const ctx = upCanvas.getContext('2d')!;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(srcCanvas, 0, 0, origW * S, origH * S);
+      scene.textures.remove(key);
+      scene.textures.addCanvas(key, upCanvas);
+    }
   }
 
   private static generateRunner(scene: Phaser.Scene): void {
@@ -68,17 +99,41 @@ export class AssetGenerator {
     // Body (blue kurta)
     g.fillStyle(0x2B5EA7);
     g.fillRect(6, 16, 20, 24);
+    // Kurta neckline (V-neck detail)
+    g.fillStyle(0xD4A574);
+    g.fillTriangle(12, 16, 16, 20, 20, 16);
+    // Waist sash / pattu wrap (dark red band)
+    g.fillStyle(0x8B0000);
+    g.fillRect(6, 28, 20, 3);
+    // Kullu border at kurta hem (green stripe + gold dots)
+    g.fillStyle(0x228B22);
+    g.fillRect(6, 37, 20, 2);
+    g.fillStyle(0xFFD700);
+    for (let x = 8; x < 24; x += 4) {
+      g.fillRect(x, 37, 2, 1);
+    }
     // Head
     g.fillStyle(0xD4A574);
     g.fillCircle(16, 12, 9);
     // Himachali topi (red/maroon cap)
     g.fillStyle(0xA52A2A);
     g.fillTriangle(7, 12, 16, 0, 25, 12);
+    // Topi fold (lighter maroon on front half)
+    g.fillStyle(0xC0392B);
+    g.fillTriangle(10, 12, 16, 3, 16, 12);
+    // Topi gold band at base
+    g.fillStyle(0xFFD700);
+    g.fillRect(8, 10, 16, 2);
     // Eyes
     if (eyeStyle === 'normal') {
       g.fillStyle(0x000000);
       g.fillCircle(13, 11, 1.5);
       g.fillCircle(19, 11, 1.5);
+      // Smile
+      g.lineStyle(1, 0x8B4513);
+      g.beginPath();
+      g.arc(16, 14, 3, 0.2, Math.PI - 0.2);
+      g.strokePath();
     } else {
       // X-eyes for dead state
       g.lineStyle(2, 0x000000);
@@ -93,53 +148,50 @@ export class AssetGenerator {
 
   /** Generate animation frames: run-0, run-1, run-2, jump, dead */
   private static generateRunnerFrames(scene: Phaser.Scene): void {
+    // Helper to draw legs with jutti footwear
+    const drawLegs = (g: Phaser.GameObjects.Graphics, positions: Array<[number, number, number, number]>) => {
+      g.fillStyle(0x3B3024);
+      positions.forEach(([x, y, w, h]) => g.fillRect(x, y, w, h));
+      // Jutti (darker brown footwear at bottom of each leg)
+      g.fillStyle(0x5C3A1E);
+      positions.forEach(([x, y, w, h]) => g.fillRect(x, y + h - 2, w, 2));
+    };
+
     // Frame 0: left leg forward, right leg back
     const g0 = this.gfx(scene);
     this.drawRunnerBody(g0);
-    g0.fillStyle(0x3B3024);
-    g0.fillRect(5, 40, 7, 8);   // left leg forward
-    g0.fillRect(20, 38, 7, 10);  // right leg back (slightly higher)
+    drawLegs(g0, [[5, 40, 7, 8], [20, 38, 7, 10]]);
     g0.generateTexture('runner-run-0', 32, 48);
     g0.destroy();
 
-    // Frame 1: legs together (neutral — same as original 'runner')
+    // Frame 1: legs together (neutral)
     const g1 = this.gfx(scene);
     this.drawRunnerBody(g1);
-    g1.fillStyle(0x3B3024);
-    g1.fillRect(8, 40, 7, 8);
-    g1.fillRect(17, 40, 7, 8);
+    drawLegs(g1, [[8, 40, 7, 8], [17, 40, 7, 8]]);
     g1.generateTexture('runner-run-1', 32, 48);
     g1.destroy();
 
     // Frame 2: right leg forward, left leg back (mirror of 0)
     const g2 = this.gfx(scene);
     this.drawRunnerBody(g2);
-    g2.fillStyle(0x3B3024);
-    g2.fillRect(5, 38, 7, 10);   // left leg back
-    g2.fillRect(20, 40, 7, 8);   // right leg forward
+    drawLegs(g2, [[5, 38, 7, 10], [20, 40, 7, 8]]);
     g2.generateTexture('runner-run-2', 32, 48);
     g2.destroy();
 
     // Jump frame: arms raised, legs tucked
     const gj = this.gfx(scene);
     this.drawRunnerBody(gj);
-    // Arms raised
     gj.fillStyle(0xD4A574);
-    gj.fillRect(2, 10, 5, 4);   // left arm up
-    gj.fillRect(25, 10, 5, 4);  // right arm up
-    // Legs tucked (shorter, higher)
-    gj.fillStyle(0x3B3024);
-    gj.fillRect(9, 40, 6, 6);
-    gj.fillRect(17, 40, 6, 6);
+    gj.fillRect(2, 10, 5, 4);
+    gj.fillRect(25, 10, 5, 4);
+    drawLegs(gj, [[9, 40, 6, 6], [17, 40, 6, 6]]);
     gj.generateTexture('runner-jump', 32, 48);
     gj.destroy();
 
     // Dead frame: X-eyes
     const gd = this.gfx(scene);
     this.drawRunnerBody(gd, 'x');
-    gd.fillStyle(0x3B3024);
-    gd.fillRect(8, 40, 7, 8);
-    gd.fillRect(17, 40, 7, 8);
+    drawLegs(gd, [[8, 40, 7, 8], [17, 40, 7, 8]]);
     gd.generateTexture('runner-dead', 32, 48);
     gd.destroy();
   }

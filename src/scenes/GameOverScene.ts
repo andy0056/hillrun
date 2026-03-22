@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { GAME_WIDTH, GAME_HEIGHT } from '../config';
+import { GAME_WIDTH, GAME_HEIGHT, TEXT_RESOLUTION, ASSET_SCALE } from '../config';
 import { ScoreManager } from '../utils/ScoreManager';
 import { SoundGenerator } from '../utils/SoundGenerator';
 
@@ -9,15 +9,18 @@ export class GameOverScene extends Phaser.Scene {
   }
 
   create(data: { score: number }): void {
+    const tS = 1 / ASSET_SCALE;
+
     // Dim background
     this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x000000, 0.65);
 
     // Kullu borders — top and bottom
-    this.add.tileSprite(0, 0, GAME_WIDTH, 8, 'kullu-border').setOrigin(0, 0).setAlpha(0.7);
-    this.add.tileSprite(0, GAME_HEIGHT - 8, GAME_WIDTH, 8, 'kullu-border').setOrigin(0, 0).setAlpha(0.7);
+    this.add.tileSprite(0, 0, GAME_WIDTH, 8, 'kullu-border').setOrigin(0, 0).setAlpha(0.7).setTileScale(tS, tS);
+    this.add.tileSprite(0, GAME_HEIGHT - 8, GAME_WIDTH, 8, 'kullu-border').setOrigin(0, 0).setAlpha(0.7).setTileScale(tS, tS);
 
-    // Dead runner sprite
-    this.add.sprite(GAME_WIDTH / 2 - 100, 130, 'runner-dead').setScale(1.2).setTint(0xFF6666).setAlpha(0.8);
+    // Dead runner sprite — display at 1x size
+    this.add.sprite(GAME_WIDTH / 2 - 100, 130, 'runner-dead')
+      .setDisplaySize(32 * 1.2, 48 * 1.2).setTint(0xFF6666).setAlpha(0.8);
 
     // Game Over title
     this.add.text(GAME_WIDTH / 2, 120, 'GAME OVER', {
@@ -26,10 +29,11 @@ export class GameOverScene extends Phaser.Scene {
       color: '#FF4444',
       stroke: '#000000',
       strokeThickness: 4,
+      resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5);
 
     // Kullu divider
-    this.add.tileSprite(GAME_WIDTH / 2 - 80, 170, 160, 6, 'kullu-border').setOrigin(0, 0).setAlpha(0.5);
+    this.add.tileSprite(GAME_WIDTH / 2 - 80, 170, 160, 6, 'kullu-border').setOrigin(0, 0).setAlpha(0.5).setTileScale(tS, tS);
 
     // Score
     this.add.text(GAME_WIDTH / 2, 230, `Score: ${data.score}`, {
@@ -38,6 +42,7 @@ export class GameOverScene extends Phaser.Scene {
       color: '#FFFFFF',
       stroke: '#000000',
       strokeThickness: 2,
+      resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5);
 
     // Best score
@@ -51,9 +56,9 @@ export class GameOverScene extends Phaser.Scene {
         color: '#FFD700',
         stroke: '#000000',
         strokeThickness: 2,
+        resolution: TEXT_RESOLUTION,
       }).setOrigin(0.5);
 
-      // Celebrate pulse
       this.tweens.add({
         targets: newBestText,
         scaleX: 1.15,
@@ -68,11 +73,12 @@ export class GameOverScene extends Phaser.Scene {
         fontSize: '16px',
         fontFamily: 'Arial',
         color: '#CCCCCC',
+        resolution: TEXT_RESOLUTION,
       }).setOrigin(0.5);
     }
 
     // Kullu divider
-    this.add.tileSprite(GAME_WIDTH / 2 - 80, 330, 160, 6, 'kullu-border').setOrigin(0, 0).setAlpha(0.5);
+    this.add.tileSprite(GAME_WIDTH / 2 - 80, 330, 160, 6, 'kullu-border').setOrigin(0, 0).setAlpha(0.5).setTileScale(tS, tS);
 
     // Play Again button with shadow
     this.add.rectangle(GAME_WIDTH / 2 + 2, 412, 180, 54, 0x1A3D6E, 0.4);
@@ -83,6 +89,7 @@ export class GameOverScene extends Phaser.Scene {
       fontSize: '20px',
       fontFamily: 'Arial Black, Arial',
       color: '#FFFFFF',
+      resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5).setDepth(2);
 
     // Pulse
@@ -99,6 +106,7 @@ export class GameOverScene extends Phaser.Scene {
     // Mute toggle
     const muteBtn = this.add.text(GAME_WIDTH - 10, 14, SoundGenerator.muted ? '🔇' : '🔊', {
       fontSize: '18px',
+      resolution: TEXT_RESOLUTION,
     }).setOrigin(1, 0).setInteractive({ useHandCursor: true });
     muteBtn.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       pointer.event.stopPropagation();
@@ -116,18 +124,21 @@ export class GameOverScene extends Phaser.Scene {
       fontSize: '11px',
       fontFamily: 'Arial',
       color: '#AAAAAA',
+      resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5);
 
     this.add.text(GAME_WIDTH / 2, 530, 'Collect apples, feathers & dham plates for points', {
       fontSize: '10px',
       fontFamily: 'Arial',
       color: '#888888',
+      resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5);
 
     this.add.text(GAME_WIDTH / 2, 560, 'Grab the Kullu shawl for a shield!', {
       fontSize: '10px',
       fontFamily: 'Arial',
       color: '#888888',
+      resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5);
 
     // Fade in

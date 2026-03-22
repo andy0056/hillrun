@@ -8,6 +8,9 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     scene.add.existing(this);
     scene.physics.add.existing(this);
 
+    // Display at original 1x size (texture is 2x for high-DPI)
+    this.setDisplaySize(32, 48);
+
     const body = this.body as Phaser.Physics.Arcade.Body;
     body.setCollideWorldBounds(true);
     body.setSize(20, 44);

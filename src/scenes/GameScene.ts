@@ -20,6 +20,9 @@ import {
   POWERUP_SPAWN_MAX,
   ZONE_2_THRESHOLD,
   ZONE_3_THRESHOLD,
+  TEXT_RESOLUTION,
+  ASSET_SCALE,
+  SCORE_CELEBRATION_INTERVAL,
 } from '../config';
 import { Player } from '../objects/Player';
 import { Obstacle, ObstacleType } from '../objects/Obstacle';
@@ -66,6 +69,9 @@ export class GameScene extends Phaser.Scene {
   private shieldTimer!: number;
   private shieldOverlay!: Phaser.GameObjects.Rectangle | null;
 
+  // Score celebration
+  private lastScoreCelebration!: number;
+
   constructor() {
     super({ key: 'GameScene' });
   }
@@ -82,6 +88,7 @@ export class GameScene extends Phaser.Scene {
     this.shieldTimer = 0;
     this.shieldOverlay = null;
     this.currentZone = 0;
+    this.lastScoreCelebration = 0;
     ScoreManager.resetScore();
 
     // Set world bounds so player lands on ground
@@ -94,8 +101,9 @@ export class GameScene extends Phaser.Scene {
     this.effects = new EffectsManager(this);
 
     // Kullu border at top
+    const tS = 1 / ASSET_SCALE;
     this.kulluBorder = this.add.tileSprite(0, 0, GAME_WIDTH, 8, 'kullu-border')
-      .setOrigin(0, 0).setDepth(9).setAlpha(0.8);
+      .setOrigin(0, 0).setDepth(9).setAlpha(0.8).setTileScale(tS, tS);
 
     // Player
     this.player = new Player(this, 80);
@@ -125,6 +133,7 @@ export class GameScene extends Phaser.Scene {
       color: '#FFFFFF',
       stroke: '#000000',
       strokeThickness: 3,
+      resolution: TEXT_RESOLUTION,
     }).setDepth(10);
 
     this.bestText = this.add.text(GAME_WIDTH - 40, 12, `Best: ${ScoreManager.getBestScore()}`, {
@@ -133,11 +142,13 @@ export class GameScene extends Phaser.Scene {
       color: '#FFFFFF',
       stroke: '#000000',
       strokeThickness: 3,
+      resolution: TEXT_RESOLUTION,
     }).setOrigin(1, 0).setDepth(10);
 
     // Mute button
     this.muteBtn = this.add.text(GAME_WIDTH - 8, 12, SoundGenerator.muted ? '🔇' : '🔊', {
       fontSize: '18px',
+      resolution: TEXT_RESOLUTION,
     }).setOrigin(1, 0).setDepth(10).setInteractive({ useHandCursor: true });
     this.muteBtn.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       pointer.event.stopPropagation();
@@ -152,6 +163,7 @@ export class GameScene extends Phaser.Scene {
       color: '#FFD700',
       stroke: '#000000',
       strokeThickness: 2,
+      resolution: TEXT_RESOLUTION,
     }).setDepth(10).setAlpha(0);
 
     // Shield indicator (hidden until shielded)
@@ -161,6 +173,7 @@ export class GameScene extends Phaser.Scene {
       color: '#66CCFF',
       stroke: '#000000',
       strokeThickness: 2,
+      resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5, 0).setDepth(10).setAlpha(0);
 
     // Spawn timers
@@ -211,6 +224,16 @@ export class GameScene extends Phaser.Scene {
       this.effects.showZoneName(ZONE_NAMES[targetZone]);
       this.effects.showNatiCelebration();
       SoundGenerator.playMilestone();
+      // Update celebration tracker so we don't double-celebrate at zone thresholds
+      this.lastScoreCelebration = Math.floor(score / SCORE_CELEBRATION_INTERVAL);
+    }
+
+    // 500-point score celebrations
+    const celebrationMilestone = Math.floor(score / SCORE_CELEBRATION_INTERVAL);
+    if (celebrationMilestone > this.lastScoreCelebration) {
+      this.lastScoreCelebration = celebrationMilestone;
+      this.effects.showScoreCelebration(celebrationMilestone * SCORE_CELEBRATION_INTERVAL);
+      SoundGenerator.playCelebration();
     }
 
     // Landing detection
@@ -474,6 +497,7 @@ export class GameScene extends Phaser.Scene {
         color: '#FF6666',
         stroke: '#000000',
         strokeThickness: 3,
+        resolution: TEXT_RESOLUTION,
       }
     ).setOrigin(0.5).setDepth(15);
 

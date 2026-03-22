@@ -46,6 +46,15 @@ export const POWERUP_SPAWN_MAX = 30000;  // ms
 export const ZONE_2_THRESHOLD = 1000;    // Shimla Ridge
 export const ZONE_3_THRESHOLD = 2500;    // Spiti Valley
 
+// Score celebrations
+export const SCORE_CELEBRATION_INTERVAL = 500;
+
+// Text resolution (renders text at native device DPI for sharpness)
+export const TEXT_RESOLUTION = Math.min(window.devicePixelRatio || 1, 3);
+
+// Asset upscale factor (sprites generated at Nx for high-DPI crispness)
+export const ASSET_SCALE = 2;
+
 export function createGameConfig(scenes: Phaser.Types.Scenes.SceneType[]): Phaser.Types.Core.GameConfig {
   return {
     type: Phaser.AUTO,
@@ -53,6 +62,8 @@ export function createGameConfig(scenes: Phaser.Types.Scenes.SceneType[]): Phase
     width: GAME_WIDTH,
     height: GAME_HEIGHT,
     backgroundColor: '#87CEEB',
+    antialias: true,
+    roundPixels: false,
     scale: {
       mode: Phaser.Scale.FIT,
       autoCenter: Phaser.Scale.CENTER_BOTH,

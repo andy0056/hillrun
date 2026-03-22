@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { GAME_WIDTH, GROUND_Y } from '../config';
+import { GAME_WIDTH, GROUND_Y, TEXT_RESOLUTION, ASSET_SCALE } from '../config';
 import { SoundGenerator } from './SoundGenerator';
 
 export class EffectsManager {
@@ -12,38 +12,37 @@ export class EffectsManager {
   }
 
   private setupDustEmitter(): void {
+    const S = ASSET_SCALE;
     this.dustEmitter = this.scene.add.particles(0, 0, 'particle-dust', {
       speed: { min: 10, max: 30 },
       angle: { min: 160, max: 200 },
       lifespan: 200,
-      scale: { start: 1, end: 0.3 },
+      scale: { start: 1 / S, end: 0.3 / S },
       alpha: { start: 0.6, end: 0 },
-      frequency: -1, // manual emission only
+      frequency: -1,
     });
     this.dustEmitter.setDepth(5);
   }
 
-  /** Emit running dust at player's feet — call each frame when grounded */
   emitRunningDust(x: number): void {
     if (this.dustEmitter && Math.random() < 0.3) {
       this.dustEmitter.emitParticleAt(x, GROUND_Y - 2, 1);
     }
   }
 
-  /** Burst of dust on jump */
   emitJumpBurst(x: number): void {
     if (this.dustEmitter) {
       this.dustEmitter.emitParticleAt(x, GROUND_Y - 2, 6);
     }
   }
 
-  /** Sparkle burst at collectible position */
   emitCollectSparkle(x: number, y: number): void {
+    const S = ASSET_SCALE;
     const emitter = this.scene.add.particles(0, 0, 'particle-sparkle', {
       speed: { min: 30, max: 80 },
       angle: { min: 0, max: 360 },
       lifespan: 400,
-      scale: { start: 1.2, end: 0 },
+      scale: { start: 1.2 / S, end: 0 },
       alpha: { start: 1, end: 0 },
       quantity: 10,
       emitting: false,
@@ -53,7 +52,6 @@ export class EffectsManager {
     this.scene.time.delayedCall(500, () => emitter.destroy());
   }
 
-  /** Floating "+N" text at a position */
   showFloatingScore(x: number, y: number, value: number): void {
     const text = this.scene.add.text(x, y, `+${value}`, {
       fontSize: '14px',
@@ -61,6 +59,7 @@ export class EffectsManager {
       color: '#FFD700',
       stroke: '#000000',
       strokeThickness: 2,
+      resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5).setDepth(12);
 
     this.scene.tweens.add({
@@ -73,7 +72,6 @@ export class EffectsManager {
     });
   }
 
-  /** "SPEED UP!" flash at screen center */
   showSpeedUp(): void {
     const text = this.scene.add.text(
       this.scene.cameras.main.centerX,
@@ -85,6 +83,7 @@ export class EffectsManager {
         color: '#FF8C00',
         stroke: '#000000',
         strokeThickness: 3,
+        resolution: TEXT_RESOLUTION,
       }
     ).setOrigin(0.5).setDepth(15).setScale(0.5);
 
@@ -101,7 +100,6 @@ export class EffectsManager {
     this.scene.cameras.main.flash(300, 255, 165, 0, false);
   }
 
-  /** Show zone name with dramatic entrance */
   showZoneName(name: string): void {
     const text = this.scene.add.text(
       this.scene.cameras.main.centerX,
@@ -113,6 +111,7 @@ export class EffectsManager {
         color: '#FFFFFF',
         stroke: '#2B5EA7',
         strokeThickness: 4,
+        resolution: TEXT_RESOLUTION,
       }
     ).setOrigin(0.5).setDepth(15).setScale(0.3).setAlpha(0);
 
@@ -129,10 +128,62 @@ export class EffectsManager {
     });
   }
 
+  /** 500-point score celebration — gold flash, score text, sparkle ring, optional Nati dancers */
+  showScoreCelebration(score: number): void {
+    const cx = this.scene.cameras.main.centerX;
+    const cy = this.scene.cameras.main.centerY;
+
+    // Large gold score text
+    const scoreText = this.scene.add.text(cx, cy, `${score}!`, {
+      fontSize: '32px',
+      fontFamily: 'Arial Black, Arial',
+      color: '#FFD700',
+      stroke: '#8B0000',
+      strokeThickness: 4,
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(0.5).setDepth(16).setScale(0.3).setAlpha(0);
+
+    this.scene.tweens.add({
+      targets: scoreText,
+      scaleX: 1.5,
+      scaleY: 1.5,
+      alpha: 1,
+      duration: 400,
+      ease: 'Back.easeOut',
+      yoyo: true,
+      hold: 600,
+      onComplete: () => scoreText.destroy(),
+    });
+
+    // Ring of sparkle particles expanding from center
+    const S = ASSET_SCALE;
+    const sparkleEmitter = this.scene.add.particles(0, 0, 'particle-sparkle', {
+      speed: { min: 60, max: 120 },
+      angle: { min: 0, max: 360 },
+      lifespan: 600,
+      scale: { start: 1.5 / S, end: 0 },
+      alpha: { start: 1, end: 0 },
+      quantity: 16,
+      emitting: false,
+    });
+    sparkleEmitter.setDepth(15);
+    sparkleEmitter.emitParticleAt(cx, cy, 16);
+    this.scene.time.delayedCall(700, () => sparkleEmitter.destroy());
+
+    // Gold camera flash
+    this.scene.cameras.main.flash(400, 255, 215, 0, false);
+
+    // At 1000-point multiples: show Nati dancers (shorter celebration)
+    if (score % 1000 === 0) {
+      this.showNatiCelebration(1500);
+    }
+  }
+
   /** Nati dance celebration — dancers bob at bottom of screen */
-  showNatiCelebration(): void {
+  showNatiCelebration(duration: number = 2500): void {
     SoundGenerator.playDhol();
 
+    const S = ASSET_SCALE;
     const dancers: Phaser.GameObjects.Sprite[] = [];
     const count = 4;
     const spacing = 50;
@@ -143,10 +194,9 @@ export class EffectsManager {
         startX + i * spacing,
         GROUND_Y + 20,
         'nati-dancer-0'
-      ).setDepth(6).setAlpha(0).setScale(0.8);
+      ).setDepth(6).setAlpha(0).setDisplaySize(16, 24);
       dancers.push(dancer);
 
-      // Create bobbing animation if not exists
       if (!this.scene.anims.exists('nati-dance')) {
         this.scene.anims.create({
           key: 'nati-dance',
@@ -159,7 +209,6 @@ export class EffectsManager {
         });
       }
 
-      // Stagger entrance
       this.scene.tweens.add({
         targets: dancer,
         alpha: 1,
@@ -171,8 +220,7 @@ export class EffectsManager {
       });
     }
 
-    // Fade out and destroy after 2.5 seconds
-    this.scene.time.delayedCall(2500, () => {
+    this.scene.time.delayedCall(duration, () => {
       this.scene.tweens.add({
         targets: dancers,
         alpha: 0,
@@ -182,7 +230,6 @@ export class EffectsManager {
     });
   }
 
-  /** Screen shake on death */
   shakeScreen(): void {
     this.scene.cameras.main.shake(200, 0.01);
   }

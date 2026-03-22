@@ -27,6 +27,9 @@ export class Collectible extends Phaser.Physics.Arcade.Sprite {
     scene.add.existing(this);
     scene.physics.add.existing(this);
 
+    // Display at original 1x size (texture is 2x for high-DPI)
+    this.setDisplaySize(config.width, config.height);
+
     const body = this.body as Phaser.Physics.Arcade.Body;
     body.setAllowGravity(false);
     body.setImmovable(true);

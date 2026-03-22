@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { GAME_WIDTH, GAME_HEIGHT, GROUND_Y } from '../config';
+import { GAME_WIDTH, GAME_HEIGHT, GROUND_Y, ASSET_SCALE } from '../config';
 
 type ZoneConfig = {
   mountainsFar: string;
@@ -31,7 +31,8 @@ export class ParallaxBackground {
     this.trees = scene.add.tileSprite(0, GROUND_Y - 100, GAME_WIDTH, 120, 'trees').setOrigin(0, 0).setDepth(-2);
 
     const groundHeight = GAME_HEIGHT - GROUND_Y;
-    this.ground = scene.add.tileSprite(0, GROUND_Y, GAME_WIDTH, groundHeight, 'ground').setOrigin(0, 0).setDepth(-1);
+    const S = 1 / ASSET_SCALE;
+    this.ground = scene.add.tileSprite(0, GROUND_Y, GAME_WIDTH, groundHeight, 'ground').setOrigin(0, 0).setDepth(-1).setTileScale(S, S);
   }
 
   update(speed: number, delta: number): void {
@@ -53,7 +54,8 @@ export class ParallaxBackground {
     const newMF = this.scene.add.tileSprite(0, GROUND_Y - 200, GAME_WIDTH, 200, config.mountainsFar).setOrigin(0, 0).setDepth(-4).setAlpha(0);
     const newMN = this.scene.add.tileSprite(0, GROUND_Y - 160, GAME_WIDTH, 160, config.mountainsNear).setOrigin(0, 0).setDepth(-3).setAlpha(0);
     const newTR = this.scene.add.tileSprite(0, GROUND_Y - 100, GAME_WIDTH, 120, config.trees).setOrigin(0, 0).setDepth(-2).setAlpha(0);
-    const newGR = this.scene.add.tileSprite(0, GROUND_Y, GAME_WIDTH, groundHeight, config.ground).setOrigin(0, 0).setDepth(-1).setAlpha(0);
+    const S = 1 / ASSET_SCALE;
+    const newGR = this.scene.add.tileSprite(0, GROUND_Y, GAME_WIDTH, groundHeight, config.ground).setOrigin(0, 0).setDepth(-1).setAlpha(0).setTileScale(S, S);
 
     // Copy tile positions
     newMF.tilePositionX = this.mountainsFar.tilePositionX;
