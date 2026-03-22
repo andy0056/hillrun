@@ -10,7 +10,9 @@ import { inject } from '@vercel/analytics';
 const game = new Phaser.Game(createGameConfig([BootScene, MenuScene, GameScene, GameOverScene]));
 
 // Initialize Vercel Web Analytics
-inject();
+inject({
+  mode: (import.meta as any).env?.DEV ? 'development' : 'production',
+});
 
 // Expose game instance for debugging in development only
 if ((import.meta as any).env?.DEV) {
