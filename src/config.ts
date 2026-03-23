@@ -81,14 +81,103 @@ export const COSTUME_LAHAULI_THRESHOLD = 8000;
 export const FIRST_OBSTACLE_DELAY = 3500;   // ms before first obstacle on first run
 export const FIRST_RUN_APPLES = 10;         // welcome gift apples
 
-// Milestone encouragement messages
+// Milestone encouragement messages (Himachali flavor)
 export const MILESTONES: Array<{ score: number; text: string }> = [
-  { score: 250, text: 'Nice start! \u{1F3D4}\uFE0F' },
-  { score: 500, text: 'Getting good! \u{1F985}' },
-  { score: 1000, text: 'Pahadi Pro! \u{1F389}' },
-  { score: 2000, text: 'Legendary! \u26A1' },
-  { score: 3000, text: 'Unstoppable! \u{1F525}' },
+  { score: 250, text: 'Shabash, ara! \u{1F3D4}\uFE0F' },
+  { score: 500, text: 'Oye hoye, badiya! \u{1F985}' },
+  { score: 1000, text: 'Pahadi Pro, bhaiji! \u{1F389}' },
+  { score: 2000, text: 'Devta level! \u26A1' },
+  { score: 3000, text: 'Khapp! Unstoppable! \u{1F525}' },
 ];
+
+// Near-miss detection
+export const NEAR_MISS_THRESHOLD = 15;   // px gap to count as near-miss
+export const NEAR_MISS_COOLDOWN = 3000;  // ms between near-miss bubbles
+
+// Speech bubble text pools (Himachali slang & lingo)
+export const BUBBLE_POOLS = {
+  gameStart: [
+    'Chal bhaiji, chal! \u{1F3D4}\uFE0F',
+    'Boom Shankar! Let\'s go!',
+    'Oye, pahadon mein swagat! \u{1F64F}',
+    'Devta ki jai! \u{1F3C3}',
+    'Ara, record todna hai!',
+  ],
+  apple: [
+    'Shimla apple! \u{1F34E}',
+    'Oye hoye, tasty!',
+    'Ek aur, ara!',
+    'Apple season hai!',
+    'Kya baat!',
+  ],
+  feather: [
+    'Monal feather! \u{1FAB6}',
+    'State bird ki yaad!',
+    'Sundara! \u2728',
+  ],
+  dham: [
+    'Dham! Rajma chawal! \u{1F37D}\uFE0F',
+    'Khana lajawab!',
+    'Pahadi dham, shabash!',
+  ],
+  goldenMonal: [
+    'GOLDEN MONAL! Oye hoye! \u{1F3C6}',
+    'Devta ka aashirwad! \u2728',
+    'Ara, lottery lag gayi!',
+  ],
+  comboHigh: [
+    'Kya baat hai! \u{1F525}',
+    'Shabash bhaiji! \u{1F525}',
+    'Thus reh, I\'m on fire!',
+    'Boom Shankar! \u{1F4A5}',
+  ],
+  comboMax: [
+    'KHAPP HO GYI! MAX! \u{1F525}',
+    'Devta bless kar rahe hain!',
+    'Ghussi nahi, sach mein x5!',
+  ],
+  nearMiss: [
+    'Oye! Baal baal bache!',
+    'Devta ne bacha liya! \u{1F605}',
+    'Thus reh dil, thus reh!',
+    'Khapp! Close one, ara!',
+  ],
+  shawl: [
+    'Kullu ki shawl, full safe! \u{1F9E3}',
+    'Ara, koi nahi rok sakta!',
+  ],
+  sprint: [
+    'Hadimba devi ki shakti! \u{1F525}',
+    'Bhaiji, speed mode ON!',
+  ],
+  lightning: [
+    'Bijli Mahadev ka aashirwad! \u26A1',
+    'Oye, current lag gaya!',
+  ],
+  healing: [
+    'Beas nadi ka paani! \u{1F4A7}',
+    'Healing mode, thus reh...',
+  ],
+  zoneShimla: [
+    'Shimla Ridge pe aaye! \u{1F3D9}\uFE0F',
+    'Mall Road, here we come!',
+  ],
+  zoneSpiti: [
+    'Spiti Valley! Moon pe aa gaye! \u{1F319}',
+    'Boom Shankar, Spiti!',
+  ],
+  death: [
+    'Oye, khapp ho gyi! \u{1F480}',
+    'Ara, phir se try kar!',
+    'Devta bhi nahi bacha paye...',
+    'Bas bas, ek aur chance!',
+  ],
+  revive: [
+    'Devta ne suna! Phir se! \u{1F64F}',
+    'Ara, second chance!',
+    'Boom Shankar, I\'m back!',
+  ],
+};
 
 // Text resolution (renders text at native device DPI for sharpness)
 export const TEXT_RESOLUTION = Math.min(window.devicePixelRatio || 1, 3);

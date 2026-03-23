@@ -7,14 +7,14 @@ import { BadgeManager } from '../utils/BadgeManager';
 import { ObstacleType } from '../objects/Obstacle';
 import { Haptic } from '../utils/HapticManager';
 
-// Contextual death tips based on what killed the player
+// Contextual death tips with Himachali flavor
 const DEATH_TIPS: Record<string, string> = {
-  'pothole': 'Tip: Tap to jump over ground obstacles!',
-  'monkey': 'Tip: Time your jumps to dodge monkeys!',
-  'cow': 'Tip: Double-tap for a higher double jump!',
-  'yak': 'Tip: Jump early for big obstacles like yaks!',
-  'landslide': 'Tip: Watch ahead for landslide rocks!',
-  'temple-bell': 'Tip: Swipe down to slide under temple bells!',
+  'pothole': 'Bhaiji, tap karke jump karo! Pothole se bacho!',
+  'monkey': 'Oye! Bandar se bachne ke liye jump time karo!',
+  'cow': 'Ara, double-tap se double jump kar sakta hai!',
+  'yak': 'Yak bada hai, bhaiji! Jaldi jump maar!',
+  'landslide': 'Landslide! Aage dekh ke chal, ara!',
+  'temple-bell': 'Temple bell! Swipe down karke slide kar, bhaiji!',
 };
 
 export class GameOverScene extends Phaser.Scene {

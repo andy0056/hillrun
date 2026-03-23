@@ -33,6 +33,9 @@ import {
   FIRST_OBSTACLE_DELAY,
   FIRST_RUN_APPLES,
   MILESTONES,
+  NEAR_MISS_COOLDOWN,
+  NEAR_MISS_THRESHOLD,
+  BUBBLE_POOLS,
 } from '../config';
 import { Player } from '../objects/Player';
 import { Obstacle, ObstacleType } from '../objects/Obstacle';
@@ -121,6 +124,11 @@ export class GameScene extends Phaser.Scene {
   private lastMilestoneIdx!: number;
   private comboGlow!: Phaser.GameObjects.Rectangle | null;
 
+  // Speech bubble state
+  private lastNearMissTime!: number;
+  private lastBubbleText!: string;
+  private passedObstacles!: Set<number>;
+
   constructor() {
     super({ key: 'GameScene' });
   }
@@ -151,6 +159,9 @@ export class GameScene extends Phaser.Scene {
     this.hintText = null;
     this.lastMilestoneIdx = -1;
     this.comboGlow = null;
+    this.lastNearMissTime = 0;
+    this.lastBubbleText = '';
+    this.passedObstacles = new Set();
 
     // Devta Blessings reset
     this.isSprintActive = false;
@@ -355,6 +366,28 @@ export class GameScene extends Phaser.Scene {
 
     // Fade in
     this.cameras.main.fadeIn(400, 0, 0, 0);
+
+    // Game start speech bubble (delayed so player sees it after fade)
+    this.time.delayedCall(1200, () => {
+      if (!this.isGameOver) {
+        this.showBubble(this.player.x + 20, this.player.y - 65, BUBBLE_POOLS.gameStart);
+      }
+    });
+  }
+
+  /** Pick a random text from a pool, avoiding immediate repeats */
+  private pickRandom(pool: string[]): string {
+    let pick = Phaser.Utils.Array.GetRandom(pool);
+    if (pool.length > 1 && pick === this.lastBubbleText) {
+      pick = Phaser.Utils.Array.GetRandom(pool.filter(t => t !== pick));
+    }
+    this.lastBubbleText = pick;
+    return pick;
+  }
+
+  /** Show a speech bubble near the player with a random text from pool */
+  private showBubble(x: number, y: number, pool: string[], color: string = '#FFFFFF'): void {
+    this.effects.showSpeechBubble(x, y, this.pickRandom(pool), color);
   }
 
   update(_time: number, delta: number): void {
@@ -404,6 +437,11 @@ export class GameScene extends Phaser.Scene {
       this.effects.showNatiCelebration();
       SoundGenerator.playMilestone();
       Haptic.medium(60);
+      // Himachali zone bubble
+      const zoneBubblePool = targetZone === 1 ? BUBBLE_POOLS.zoneShimla : BUBBLE_POOLS.zoneSpiti;
+      this.time.delayedCall(600, () => {
+        this.showBubble(this.player.x + 20, this.player.y - 65, zoneBubblePool, '#66CCFF');
+      });
       this.lastScoreCelebration = Math.floor(score / SCORE_CELEBRATION_INTERVAL);
       // Badge: Spiti Explorer
       BadgeManager.updateStat('highestZone', targetZone);
@@ -503,11 +541,30 @@ export class GameScene extends Phaser.Scene {
       this.lightningOverlay.setAlpha(Math.sin(Date.now() / 80) * 0.1 + 0.15);
     }
 
-    // Update obstacle speeds & cleanup
+    // Update obstacle speeds, cleanup & near-miss detection
+    const now = Date.now();
     this.obstacles.getChildren().forEach((obj) => {
       const obs = obj as Obstacle;
       obs.setSpeed(effectiveSpeed);
-      if (obs.x < -70) obs.destroy();
+      // Near-miss detection: obstacle just passed player
+      const obsId = obs.x * 1000 + obs.y; // rough unique id
+      if (obs.x < this.player.x - 10 && !this.passedObstacles.has(obsId)) {
+        this.passedObstacles.add(obsId);
+        // Check if it was a close call (vertical proximity)
+        const playerBody = this.player.body as Phaser.Physics.Arcade.Body;
+        const obsBody = obs.body as Phaser.Physics.Arcade.Body;
+        const vertGap = Math.abs(playerBody.bottom - obsBody.top);
+        const horizGap = Math.abs(obs.x - this.player.x);
+        if (vertGap < NEAR_MISS_THRESHOLD + 30 && horizGap < 40 && now - this.lastNearMissTime > NEAR_MISS_COOLDOWN) {
+          this.lastNearMissTime = now;
+          this.showBubble(this.player.x + 20, this.player.y - 65, BUBBLE_POOLS.nearMiss, '#FFD700');
+          Haptic.light(25);
+        }
+      }
+      if (obs.x < -70) {
+        this.passedObstacles.delete(obsId);
+        obs.destroy();
+      }
     });
 
     this.collectibles.getChildren().forEach((obj) => {
@@ -784,6 +841,7 @@ export class GameScene extends Phaser.Scene {
     SoundGenerator.playRevive();
     Haptic.pattern([80, 40, 80]);
     this.effects.showFloatingScore(this.player.x, this.player.y - 20, -REVIVE_COST);
+    this.showBubble(this.player.x + 20, this.player.y - 65, BUBBLE_POOLS.revive, '#44FF44');
 
     // Badge: Survivor
     BadgeManager.updateStat('usedRevive', true);
@@ -803,6 +861,8 @@ export class GameScene extends Phaser.Scene {
     this.effects.shakeScreen();
     Haptic.strong(200);
     this.cameras.main.flash(200, 255, 50, 50, false); // red flash on death
+    // Himachali death quip
+    this.showBubble(this.player.x + 20, this.player.y - 65, BUBBLE_POOLS.death, '#FF6666');
 
     // Stop timers
     this.obstacleTimer?.destroy();
@@ -866,6 +926,10 @@ export class GameScene extends Phaser.Scene {
       SoundGenerator.playGoldenMonal();
       Haptic.pattern([50, 30, 100]);
       this.effects.showGoldenMonalEffect(cx, cy);
+      // Always show Himachali celebration bubble
+      this.time.delayedCall(300, () => {
+        this.showBubble(this.player.x + 20, this.player.y - 65, BUBBLE_POOLS.goldenMonal, '#FFD700');
+      });
       BadgeManager.updateStat('caughtGoldenMonal', true);
       return;
     }
@@ -921,6 +985,21 @@ export class GameScene extends Phaser.Scene {
         duration: 250,
         ease: 'Back.easeOut',
       });
+    }
+
+    // Himachali speech bubbles on collectibles + combos
+    if (multiplier === 5) {
+      // Max combo — always show
+      this.showBubble(this.player.x + 20, this.player.y - 65, BUBBLE_POOLS.comboMax, '#FFD700');
+    } else if (multiplier >= 3) {
+      // High combo — always show
+      this.showBubble(this.player.x + 20, this.player.y - 65, BUBBLE_POOLS.comboHigh, '#FF8C00');
+    } else if (Math.random() < 0.3) {
+      // Regular collectible — 30% chance
+      const pool = collectibleType === 'apple' ? BUBBLE_POOLS.apple
+        : collectibleType === 'monal-feather' ? BUBBLE_POOLS.feather
+        : BUBBLE_POOLS.dham;
+      this.showBubble(this.player.x + 20, this.player.y - 65, pool);
     }
 
     // Combo glow border at x4+
@@ -988,6 +1067,7 @@ export class GameScene extends Phaser.Scene {
     SoundGenerator.playPowerUp();
     Haptic.medium(50);
     this.effects.showPowerUpText('🧣 Kullu Shawl!', '#FF6666');
+    this.time.delayedCall(400, () => this.showBubble(this.player.x + 20, this.player.y - 65, BUBBLE_POOLS.shawl, '#66CCFF'));
   }
 
   private activateSprint(): void {
@@ -1000,6 +1080,7 @@ export class GameScene extends Phaser.Scene {
     SoundGenerator.playSprint();
     Haptic.strong(100);
     this.effects.showPowerUpText('🔥 Hadimba\'s Sprint!', '#FF4444');
+    this.time.delayedCall(400, () => this.showBubble(this.player.x + 20, this.player.y - 65, BUBBLE_POOLS.sprint, '#FF4444'));
   }
 
   private endSprint(): void {
@@ -1020,6 +1101,7 @@ export class GameScene extends Phaser.Scene {
     SoundGenerator.playLightning();
     Haptic.medium(60);
     this.effects.showPowerUpText('⚡ Bijli Mahadev!', '#FFDD00');
+    this.time.delayedCall(400, () => this.showBubble(this.player.x + 20, this.player.y - 65, BUBBLE_POOLS.lightning, '#FFDD00'));
   }
 
   private removeLightning(): void {
@@ -1041,6 +1123,7 @@ export class GameScene extends Phaser.Scene {
     SoundGenerator.playHealing();
     Haptic.medium(50);
     this.effects.showPowerUpText('💧 Beas Kund Healing!', '#3498DB');
+    this.time.delayedCall(400, () => this.showBubble(this.player.x + 20, this.player.y - 65, BUBBLE_POOLS.healing, '#3498DB'));
   }
 
   private endHealing(): void {

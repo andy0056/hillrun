@@ -397,6 +397,56 @@ export class EffectsManager {
     });
   }
 
+  /** Speech bubble — small rounded box with text that floats up and fades */
+  showSpeechBubble(x: number, y: number, message: string, color: string = '#FFFFFF'): void {
+    // Text first to measure width
+    const text = this.scene.add.text(x, y, message, {
+      fontSize: '11px',
+      fontFamily: 'Arial Black, Arial',
+      color: color,
+      resolution: TEXT_RESOLUTION,
+      padding: { x: 2, y: 1 },
+    }).setOrigin(0.5).setDepth(14).setAlpha(0);
+
+    // Rounded background bubble
+    const tw = text.width + 12;
+    const th = text.height + 8;
+    const bg = this.scene.add.rectangle(x, y, tw, th, 0x000000, 0.65)
+      .setDepth(13).setAlpha(0);
+
+    // Tiny tail triangle pointing down-left
+    const tail = this.scene.add.triangle(
+      x - tw / 4, y + th / 2,
+      0, 0, 8, 0, 4, 6,
+      0x000000, 0.65
+    ).setDepth(13).setAlpha(0);
+
+    // Pop in
+    this.scene.tweens.add({
+      targets: [bg, tail, text],
+      alpha: 1,
+      scaleX: { from: 0.5, to: 1 },
+      scaleY: { from: 0.5, to: 1 },
+      duration: 200,
+      ease: 'Back.easeOut',
+    });
+
+    // Float up and fade out
+    this.scene.tweens.add({
+      targets: [bg, tail, text],
+      y: y - 25,
+      alpha: 0,
+      delay: 1200,
+      duration: 500,
+      ease: 'Power2',
+      onComplete: () => {
+        bg.destroy();
+        tail.destroy();
+        text.destroy();
+      },
+    });
+  }
+
   shakeScreen(): void {
     this.scene.cameras.main.shake(200, 0.01);
   }
