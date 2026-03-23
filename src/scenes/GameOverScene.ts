@@ -4,16 +4,29 @@ import { ScoreManager } from '../utils/ScoreManager';
 import { SoundGenerator } from '../utils/SoundGenerator';
 import { generateScoreCard } from '../utils/ScoreCardGenerator';
 import { BadgeManager } from '../utils/BadgeManager';
+import { ObstacleType } from '../objects/Obstacle';
+import { Haptic } from '../utils/HapticManager';
+
+// Contextual death tips based on what killed the player
+const DEATH_TIPS: Record<string, string> = {
+  'pothole': 'Tip: Tap to jump over ground obstacles!',
+  'monkey': 'Tip: Time your jumps to dodge monkeys!',
+  'cow': 'Tip: Double-tap for a higher double jump!',
+  'yak': 'Tip: Jump early for big obstacles like yaks!',
+  'landslide': 'Tip: Watch ahead for landslide rocks!',
+  'temple-bell': 'Tip: Swipe down to slide under temple bells!',
+};
 
 export class GameOverScene extends Phaser.Scene {
   constructor() {
     super({ key: 'GameOverScene' });
   }
 
-  create(data: { score: number; newBadges?: Array<{ name: string; icon: string }> }): void {
+  create(data: { score: number; newBadges?: Array<{ name: string; icon: string }>; deathCause?: ObstacleType }): void {
     const tS = 1 / ASSET_SCALE;
     const score = data.score;
     const challenge = getChallengeScore();
+    const deathCause = data.deathCause || 'pothole';
 
     // Determine current zone name for score card
     const zoneName = score >= ZONE_3_THRESHOLD ? 'Spiti Valley' : score >= ZONE_2_THRESHOLD ? 'Shimla Ridge' : 'Kullu Valley';
@@ -42,7 +55,7 @@ export class GameOverScene extends Phaser.Scene {
     // Challenge result (if applicable)
     if (challenge !== null) {
       if (score >= challenge) {
-        const challengeText = this.add.text(GAME_WIDTH / 2, 165, '🎉 CHALLENGE BEATEN!', {
+        const challengeText = this.add.text(GAME_WIDTH / 2, 165, '\u{1F389} CHALLENGE BEATEN!', {
           fontSize: '16px',
           fontFamily: 'Arial Black, Arial',
           color: '#44FF44',
@@ -60,7 +73,7 @@ export class GameOverScene extends Phaser.Scene {
           ease: 'Sine.easeInOut',
         });
       } else {
-        this.add.text(GAME_WIDTH / 2, 165, `😤 So close! Beat ${challenge} next time!`, {
+        this.add.text(GAME_WIDTH / 2, 165, `\u{1F624} So close! Beat ${challenge} next time!`, {
           fontSize: '12px',
           fontFamily: 'Arial',
           color: '#FFA500',
@@ -73,7 +86,7 @@ export class GameOverScene extends Phaser.Scene {
     this.add.tileSprite(GAME_WIDTH / 2 - 80, challenge !== null ? 185 : 170, 160, 6, 'kullu-border').setOrigin(0, 0).setAlpha(0.5).setTileScale(tS, tS);
 
     // Score
-    this.add.text(GAME_WIDTH / 2, 230, `Score: ${score}`, {
+    this.add.text(GAME_WIDTH / 2, 215, `Score: ${score}`, {
       fontSize: '28px',
       fontFamily: 'Arial Black, Arial',
       color: '#FFFFFF',
@@ -87,7 +100,7 @@ export class GameOverScene extends Phaser.Scene {
     const isNewBest = score >= best && score > 0;
 
     if (isNewBest) {
-      const newBestText = this.add.text(GAME_WIDTH / 2, 275, '🏆 NEW BEST! 🏆', {
+      const newBestText = this.add.text(GAME_WIDTH / 2, 255, '\u{1F3C6} NEW BEST! \u{1F3C6}', {
         fontSize: '18px',
         fontFamily: 'Arial Black, Arial',
         color: '#FFD700',
@@ -106,7 +119,7 @@ export class GameOverScene extends Phaser.Scene {
         ease: 'Sine.easeInOut',
       });
     } else {
-      this.add.text(GAME_WIDTH / 2, 275, `Best: ${best}`, {
+      this.add.text(GAME_WIDTH / 2, 255, `Best: ${best}`, {
         fontSize: '16px',
         fontFamily: 'Arial',
         color: '#CCCCCC',
@@ -114,64 +127,77 @@ export class GameOverScene extends Phaser.Scene {
       }).setOrigin(0.5);
     }
 
-    // Kullu divider
-    this.add.tileSprite(GAME_WIDTH / 2 - 80, 310, 160, 6, 'kullu-border').setOrigin(0, 0).setAlpha(0.5).setTileScale(tS, tS);
+    // ─── Contextual Death Tip ───
+    const tip = DEATH_TIPS[deathCause] || DEATH_TIPS['pothole'];
+    this.add.text(GAME_WIDTH / 2, 285, tip, {
+      fontSize: '11px',
+      fontFamily: 'Arial',
+      color: '#FFD700',
+      stroke: '#000000',
+      strokeThickness: 1,
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(0.5);
 
-    // Play Again button with shadow
-    this.add.rectangle(GAME_WIDTH / 2 + 2, 362, 180, 48, 0x1A3D6E, 0.4);
-    const btn = this.add.rectangle(GAME_WIDTH / 2, 360, 180, 48, 0x2B5EA7, 1)
+    // Kullu divider
+    this.add.tileSprite(GAME_WIDTH / 2 - 80, 300, 160, 6, 'kullu-border').setOrigin(0, 0).setAlpha(0.5).setTileScale(tS, tS);
+
+    // ─── TAP TO RETRY — large, prominent, pulsing ───
+    this.add.rectangle(GAME_WIDTH / 2 + 2, 340, 220, 54, 0x1A3D6E, 0.4);
+    const retryBtn = this.add.rectangle(GAME_WIDTH / 2, 338, 220, 54, 0x27AE60, 1)
       .setInteractive({ useHandCursor: true });
-    this.add.rectangle(GAME_WIDTH / 2, 360, 182, 50, 0xFFFFFF, 0.2);
-    const btnText = this.add.text(GAME_WIDTH / 2, 360, '▶  PLAY AGAIN', {
-      fontSize: '18px',
+    this.add.rectangle(GAME_WIDTH / 2, 338, 222, 56, 0xFFFFFF, 0.2);
+    const retryText = this.add.text(GAME_WIDTH / 2, 338, '\u25B6  TAP TO RETRY', {
+      fontSize: '20px',
       fontFamily: 'Arial Black, Arial',
       color: '#FFFFFF',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5).setDepth(2);
 
-    // Pulse
+    // Pulse animation — green button draws attention
     this.tweens.add({
-      targets: [btn, btnText],
-      scaleX: 1.04,
-      scaleY: 1.04,
-      duration: 800,
+      targets: [retryBtn, retryText],
+      scaleX: 1.05,
+      scaleY: 1.05,
+      duration: 600,
       yoyo: true,
       repeat: -1,
       ease: 'Sine.easeInOut',
     });
 
     // Mute toggle
-    const muteBtn = this.add.text(GAME_WIDTH - 10, 14, SoundGenerator.muted ? '🔇' : '🔊', {
+    const muteBtn = this.add.text(GAME_WIDTH - 10, 14, SoundGenerator.muted ? '\u{1F507}' : '\u{1F50A}', {
       fontSize: '18px',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(1, 0).setInteractive({ useHandCursor: true });
     muteBtn.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       pointer.event.stopPropagation();
       const muted = SoundGenerator.toggleMute();
-      muteBtn.setText(muted ? '🔇' : '🔊');
+      muteBtn.setText(muted ? '\u{1F507}' : '\u{1F50A}');
     });
 
-    btn.on('pointerdown', () => {
+    retryBtn.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      pointer.event.stopPropagation();
       SoundGenerator.playClick();
+      Haptic.light(15);
       this.scene.start('GameScene');
     });
 
     // ─── Share Buttons ───
-    const shareY = 420;
+    const shareY = 390;
     const shareUrl = `https://hillrun.fun?challenge=${score}`;
 
     // Build share message
     let shareMessage: string;
     if (challenge !== null && score >= challenge) {
-      shareMessage = `I beat the ${challenge}-point challenge with ${score} in Hill Run! 🏔️\nCan you beat me? 👇\n${shareUrl}`;
+      shareMessage = `I beat the ${challenge}-point challenge with ${score} in Hill Run! \u{1F3D4}\uFE0F\nCan you beat me? \u{1F447}\n${shareUrl}`;
     } else {
-      shareMessage = `I scored ${score} in Hill Run 🏔️ — a Himachali endless runner!\nCan you beat me? 👇\n${shareUrl}`;
+      shareMessage = `I scored ${score} in Hill Run \u{1F3D4}\uFE0F \u2014 a Himachali endless runner!\nCan you beat me? \u{1F447}\n${shareUrl}`;
     }
 
     // WhatsApp button
     const waBtn = this.add.rectangle(GAME_WIDTH / 2 - 100, shareY, 86, 34, 0x25D366, 1)
       .setInteractive({ useHandCursor: true });
-    this.add.text(GAME_WIDTH / 2 - 100, shareY, '💬 Share', {
+    this.add.text(GAME_WIDTH / 2 - 100, shareY, '\u{1F4AC} Share', {
       fontSize: '12px',
       fontFamily: 'Arial Black, Arial',
       color: '#FFFFFF',
@@ -187,7 +213,7 @@ export class GameOverScene extends Phaser.Scene {
     // Twitter/X button
     const twBtn = this.add.rectangle(GAME_WIDTH / 2, shareY, 86, 34, 0x000000, 1)
       .setInteractive({ useHandCursor: true });
-    this.add.text(GAME_WIDTH / 2, shareY, '𝕏 Tweet', {
+    this.add.text(GAME_WIDTH / 2, shareY, '\u{1D54F} Tweet', {
       fontSize: '12px',
       fontFamily: 'Arial Black, Arial',
       color: '#FFFFFF',
@@ -203,7 +229,7 @@ export class GameOverScene extends Phaser.Scene {
     // Copy Link button
     const copyBtn = this.add.rectangle(GAME_WIDTH / 2 + 100, shareY, 86, 34, 0x666666, 1)
       .setInteractive({ useHandCursor: true });
-    const copyText = this.add.text(GAME_WIDTH / 2 + 100, shareY, '🔗 Copy', {
+    const copyText = this.add.text(GAME_WIDTH / 2 + 100, shareY, '\u{1F517} Copy', {
       fontSize: '12px',
       fontFamily: 'Arial Black, Arial',
       color: '#FFFFFF',
@@ -214,21 +240,20 @@ export class GameOverScene extends Phaser.Scene {
       pointer.event.stopPropagation();
       SoundGenerator.playClick();
       navigator.clipboard.writeText(shareUrl).then(() => {
-        copyText.setText('✓ Copied!');
+        copyText.setText('\u2713 Copied!');
         this.time.delayedCall(2000, () => {
-          copyText.setText('🔗 Copy');
+          copyText.setText('\u{1F517} Copy');
         });
       }).catch(() => {
-        // Fallback: select+copy via textarea
         const ta = document.createElement('textarea');
         ta.value = shareUrl;
         document.body.appendChild(ta);
         ta.select();
         document.execCommand('copy');
         document.body.removeChild(ta);
-        copyText.setText('✓ Copied!');
+        copyText.setText('\u2713 Copied!');
         this.time.delayedCall(2000, () => {
-          copyText.setText('🔗 Copy');
+          copyText.setText('\u{1F517} Copy');
         });
       });
     });
@@ -236,7 +261,7 @@ export class GameOverScene extends Phaser.Scene {
     // ─── Save Card Button ───
     const cardBtn = this.add.rectangle(GAME_WIDTH / 2, shareY + 42, 130, 32, 0x8B4513, 1)
       .setInteractive({ useHandCursor: true });
-    this.add.text(GAME_WIDTH / 2, shareY + 42, '📸 Save Card', {
+    this.add.text(GAME_WIDTH / 2, shareY + 42, '\u{1F4F8} Save Card', {
       fontSize: '12px',
       fontFamily: 'Arial Black, Arial',
       color: '#FFFFFF',
@@ -252,7 +277,7 @@ export class GameOverScene extends Phaser.Scene {
     // ─── Badges ───
     const unlockedBadges = BadgeManager.getUnlocked();
     const totalBadges = BadgeManager.getTotalBadges();
-    const badgeY = 490;
+    const badgeY = shareY + 75;
 
     // New badges earned this run
     const newBadges = data.newBadges || [];
@@ -285,22 +310,22 @@ export class GameOverScene extends Phaser.Scene {
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5);
 
-    // Tips
-    this.add.text(GAME_WIDTH / 2, 540, 'Tap to jump · Swipe ↓ to slide', {
+    // Controls reminder
+    this.add.text(GAME_WIDTH / 2, GAME_HEIGHT - 50, 'Tap to jump \u00B7 Swipe \u2193 to slide', {
       fontSize: '10px',
       fontFamily: 'Arial',
       color: '#888888',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5);
 
-    this.add.text(GAME_WIDTH / 2, 558, 'Collect apples to revive · Grab power-ups!', {
+    this.add.text(GAME_WIDTH / 2, GAME_HEIGHT - 34, 'Collect apples to revive \u00B7 Grab power-ups!', {
       fontSize: '10px',
       fontFamily: 'Arial',
       color: '#888888',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5);
 
-    // Fade in
-    this.cameras.main.fadeIn(300, 0, 0, 0);
+    // Fade in (faster for quicker retry)
+    this.cameras.main.fadeIn(200, 0, 0, 0);
   }
 }

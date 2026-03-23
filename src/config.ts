@@ -77,6 +77,19 @@ export const COSTUME_KINNAURI_THRESHOLD = 2000;
 export const COSTUME_GADDI_THRESHOLD = 5000;
 export const COSTUME_LAHAULI_THRESHOLD = 8000;
 
+// First-run experience
+export const FIRST_OBSTACLE_DELAY = 3500;   // ms before first obstacle on first run
+export const FIRST_RUN_APPLES = 10;         // welcome gift apples
+
+// Milestone encouragement messages
+export const MILESTONES: Array<{ score: number; text: string }> = [
+  { score: 250, text: 'Nice start! \u{1F3D4}\uFE0F' },
+  { score: 500, text: 'Getting good! \u{1F985}' },
+  { score: 1000, text: 'Pahadi Pro! \u{1F389}' },
+  { score: 2000, text: 'Legendary! \u26A1' },
+  { score: 3000, text: 'Unstoppable! \u{1F525}' },
+];
+
 // Text resolution (renders text at native device DPI for sharpness)
 export const TEXT_RESOLUTION = Math.min(window.devicePixelRatio || 1, 3);
 

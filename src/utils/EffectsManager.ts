@@ -349,6 +349,54 @@ export class EffectsManager {
     });
   }
 
+  /** Combo break puff — shows when combo resets */
+  showComboBreak(x: number, y: number): void {
+    const puff = this.scene.add.text(x, y, '\u{1F4A8}', {
+      fontSize: '16px',
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(0.5).setDepth(12).setAlpha(0.8);
+
+    this.scene.tweens.add({
+      targets: puff,
+      y: y - 20,
+      alpha: 0,
+      scaleX: 1.5,
+      scaleY: 1.5,
+      duration: 500,
+      ease: 'Power2',
+      onComplete: () => puff.destroy(),
+    });
+  }
+
+  /** Milestone encouragement text — brief, center-screen, fades out */
+  showMilestoneText(message: string): void {
+    const text = this.scene.add.text(
+      this.scene.cameras.main.centerX,
+      this.scene.cameras.main.centerY - 60,
+      message,
+      {
+        fontSize: '18px',
+        fontFamily: 'Arial Black, Arial',
+        color: '#FFFFFF',
+        stroke: '#2B5EA7',
+        strokeThickness: 4,
+        resolution: TEXT_RESOLUTION,
+      }
+    ).setOrigin(0.5).setDepth(15).setScale(0.5).setAlpha(0);
+
+    this.scene.tweens.add({
+      targets: text,
+      scaleX: 1.2,
+      scaleY: 1.2,
+      alpha: 1,
+      duration: 400,
+      ease: 'Back.easeOut',
+      yoyo: true,
+      hold: 800,
+      onComplete: () => text.destroy(),
+    });
+  }
+
   shakeScreen(): void {
     this.scene.cameras.main.shake(200, 0.01);
   }

@@ -4,6 +4,8 @@ import { ScoreManager } from '../utils/ScoreManager';
 import { SoundGenerator } from '../utils/SoundGenerator';
 import { CostumeManager, COSTUMES, CostumeId } from '../utils/CostumeManager';
 import { BadgeManager } from '../utils/BadgeManager';
+import { isFirstRun } from './TutorialScene';
+import { Haptic } from '../utils/HapticManager';
 
 export class MenuScene extends Phaser.Scene {
   constructor() {
@@ -21,15 +23,29 @@ export class MenuScene extends Phaser.Scene {
     this.add.tileSprite(0, 0, GAME_WIDTH, 8, 'kullu-border').setOrigin(0, 0).setAlpha(0.85).setTileScale(tS, tS);
 
     // Mute toggle (top-right)
-    const muteBtn = this.add.text(GAME_WIDTH - 10, 14, SoundGenerator.muted ? '🔇' : '🔊', {
+    const muteBtn = this.add.text(GAME_WIDTH - 10, 14, SoundGenerator.muted ? '\u{1F507}' : '\u{1F50A}', {
       fontSize: '18px',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(1, 0).setInteractive({ useHandCursor: true }).setDepth(5);
     muteBtn.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       pointer.event.stopPropagation();
       const muted = SoundGenerator.toggleMute();
-      muteBtn.setText(muted ? '🔇' : '🔊');
+      muteBtn.setText(muted ? '\u{1F507}' : '\u{1F50A}');
     });
+
+    // Haptic toggle (next to mute)
+    if (Haptic.supported) {
+      const hapticBtn = this.add.text(GAME_WIDTH - 36, 14, Haptic.enabled ? '\u{1F4F3}' : '\u{1F4F4}', {
+        fontSize: '18px',
+        resolution: TEXT_RESOLUTION,
+      }).setOrigin(1, 0).setInteractive({ useHandCursor: true }).setDepth(5);
+      hapticBtn.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+        pointer.event.stopPropagation();
+        const enabled = Haptic.toggle();
+        hapticBtn.setText(enabled ? '\u{1F4F3}' : '\u{1F4F4}');
+        if (enabled) Haptic.light(20); // test pulse
+      });
+    }
 
     // Title
     this.add.text(GAME_WIDTH / 2, 120, 'HILL RUN', {
@@ -52,7 +68,7 @@ export class MenuScene extends Phaser.Scene {
     }).setOrigin(0.5).setAlpha(0.3).setDepth(-1);
 
     // Subtitle
-    this.add.text(GAME_WIDTH / 2, 170, 'A Himachal Adventure — Devbhoomi', {
+    this.add.text(GAME_WIDTH / 2, 170, 'A Himachal Adventure \u2014 Devbhoomi', {
       fontSize: '12px',
       fontFamily: 'Arial',
       color: '#4A7C59',
@@ -85,7 +101,6 @@ export class MenuScene extends Phaser.Scene {
       const c = COSTUMES[selectedIdx];
       const isUnlocked = unlocked.includes(c.id);
       const prefix = CostumeManager.getTexturePrefix(c.id);
-      // Check if the texture exists (costumes beyond default may not have been generated yet)
       const texKey = `${prefix}-run-1`;
       const hasTex = this.textures.exists(texKey);
 
@@ -96,25 +111,24 @@ export class MenuScene extends Phaser.Scene {
         CostumeManager.setSelected(c.id);
       } else if (hasTex) {
         runner.setTexture(texKey);
-        costumeNameText.setText(`🔒 ${c.name} (${c.threshold}pts)`);
+        costumeNameText.setText(`\u{1F512} ${c.name} (${c.threshold}pts)`);
         costumeNameText.setColor('#999999');
       } else {
-        // Texture not generated — show default
         runner.setTexture('runner-run-1');
-        costumeNameText.setText(isUnlocked ? c.name : `🔒 ${c.name} (${c.threshold}pts)`);
+        costumeNameText.setText(isUnlocked ? c.name : `\u{1F512} ${c.name} (${c.threshold}pts)`);
         costumeNameText.setColor(isUnlocked ? '#666666' : '#999999');
       }
     };
 
     // Only show arrows if there's more than one costume
     if (COSTUMES.length > 1) {
-      const leftArrow = this.add.text(GAME_WIDTH / 2 - 50, 245, '◀', {
+      const leftArrow = this.add.text(GAME_WIDTH / 2 - 50, 245, '\u25C0', {
         fontSize: '20px',
         color: '#888888',
         resolution: TEXT_RESOLUTION,
       }).setOrigin(0.5).setInteractive({ useHandCursor: true }).setDepth(3);
 
-      const rightArrow = this.add.text(GAME_WIDTH / 2 + 50, 245, '▶', {
+      const rightArrow = this.add.text(GAME_WIDTH / 2 + 50, 245, '\u25B6', {
         fontSize: '20px',
         color: '#888888',
         resolution: TEXT_RESOLUTION,
@@ -140,7 +154,7 @@ export class MenuScene extends Phaser.Scene {
     const btn = this.add.rectangle(GAME_WIDTH / 2, 330, 160, 50, 0x2B5EA7, 1)
       .setInteractive({ useHandCursor: true });
     this.add.rectangle(GAME_WIDTH / 2, 330, 162, 52, 0xFFFFFF, 0.2);
-    const btnText = this.add.text(GAME_WIDTH / 2, 330, '▶  PLAY', {
+    const btnText = this.add.text(GAME_WIDTH / 2, 330, '\u25B6  PLAY', {
       fontSize: '24px',
       fontFamily: 'Arial Black, Arial',
       color: '#FFFFFF',
@@ -161,7 +175,7 @@ export class MenuScene extends Phaser.Scene {
     // Best score
     const best = ScoreManager.getBestScore();
     if (best > 0) {
-      this.add.text(GAME_WIDTH / 2, 380, `🏆 Best: ${best}`, {
+      this.add.text(GAME_WIDTH / 2, 380, `\u{1F3C6} Best: ${best}`, {
         fontSize: '16px',
         fontFamily: 'Arial',
         color: '#5A5A5A',
@@ -172,7 +186,7 @@ export class MenuScene extends Phaser.Scene {
     // Challenge display (if ?challenge=XXX in URL)
     const challenge = getChallengeScore();
     if (challenge !== null) {
-      const challengeText = this.add.text(GAME_WIDTH / 2, 410, `🎯 Challenge: Beat ${challenge.toLocaleString()}!`, {
+      const challengeText = this.add.text(GAME_WIDTH / 2, 410, `\u{1F3AF} Challenge: Beat ${challenge.toLocaleString()}!`, {
         fontSize: '14px',
         fontFamily: 'Arial Black, Arial',
         color: '#FFD700',
@@ -221,17 +235,19 @@ export class MenuScene extends Phaser.Scene {
     });
 
     // Collectibles guide
-    this.add.text(GAME_WIDTH / 2, howY + 80, '🍎 Apple +50    🪶 Feather +75    🍽️ Dham +100    🧣 Shield!', {
+    this.add.text(GAME_WIDTH / 2, howY + 80, '\u{1F34E} Apple +50    \u{1FAB6} Feather +75    \u{1F37D}\uFE0F Dham +100    \u{1F9E3} Shield!', {
       fontSize: '9px',
       fontFamily: 'Arial',
       color: '#888888',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5);
 
-    // Badge count
+    // Badge count + Tutorial button row
     const badges = BadgeManager.getUnlocked();
+    const bottomRowY = howY + 100;
+
     if (badges.length > 0) {
-      this.add.text(GAME_WIDTH / 2, howY + 100, `🏅 Badges: ${badges.length}/${BadgeManager.getTotalBadges()}`, {
+      this.add.text(GAME_WIDTH / 2 - 50, bottomRowY, `\u{1F396} Badges: ${badges.length}/${BadgeManager.getTotalBadges()}`, {
         fontSize: '10px',
         fontFamily: 'Arial',
         color: '#888888',
@@ -239,29 +255,39 @@ export class MenuScene extends Phaser.Scene {
       }).setOrigin(0.5);
     }
 
+    // Tutorial button (small, always visible)
+    const tutBtn = this.add.text(GAME_WIDTH / 2 + (badges.length > 0 ? 60 : 0), bottomRowY, '\u{1F4D6} Tutorial', {
+      fontSize: '10px',
+      fontFamily: 'Arial',
+      color: '#2B5EA7',
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+    tutBtn.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      pointer.event.stopPropagation();
+      SoundGenerator.playClick();
+      this.scene.start('TutorialScene');
+    });
+
     // Kullu border — bottom edge
     this.add.tileSprite(0, GAME_HEIGHT - 8, GAME_WIDTH, 8, 'kullu-border').setOrigin(0, 0).setAlpha(0.85).setTileScale(tS, tS);
 
-    // Start game on tap anywhere or space/enter key
+    // Start game — ONLY via Play button or keyboard (no global tap)
     const startGame = () => {
       SoundGenerator.resume();
       SoundGenerator.playClick();
-      this.scene.start('GameScene');
+      // First-time players go through tutorial
+      if (isFirstRun()) {
+        this.scene.start('TutorialScene');
+      } else {
+        this.scene.start('GameScene');
+      }
     };
-    btn.on('pointerdown', startGame);
-    this.input.on('pointerdown', startGame);
+    btn.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      pointer.event.stopPropagation();
+      startGame();
+    });
     this.input.keyboard?.on('keydown-SPACE', startGame);
     this.input.keyboard?.on('keydown-ENTER', startGame);
-
-    // DOM-level fallback
-    const canvas = this.game.canvas;
-    const domHandler = () => {
-      canvas.removeEventListener('mousedown', domHandler);
-      canvas.removeEventListener('touchstart', domHandler);
-      startGame();
-    };
-    canvas.addEventListener('mousedown', domHandler);
-    canvas.addEventListener('touchstart', domHandler);
 
     // Fade in
     this.cameras.main.fadeIn(400, 0, 0, 0);

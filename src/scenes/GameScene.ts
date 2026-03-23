@@ -30,6 +30,9 @@ import {
   LIGHTNING_CHARGES,
   HEALING_DURATION,
   HEALING_SPEED_MULT,
+  FIRST_OBSTACLE_DELAY,
+  FIRST_RUN_APPLES,
+  MILESTONES,
 } from '../config';
 import { Player } from '../objects/Player';
 import { Obstacle, ObstacleType } from '../objects/Obstacle';
@@ -43,6 +46,8 @@ import { WeatherManager } from '../utils/WeatherManager';
 import { DayCycleManager } from '../utils/DayCycleManager';
 import { BadgeManager } from '../utils/BadgeManager';
 import { CostumeManager } from '../utils/CostumeManager';
+import { isFirstRun, markPlayed } from './TutorialScene';
+import { Haptic } from '../utils/HapticManager';
 
 const OBSTACLE_TYPES: ObstacleType[] = ['pothole', 'monkey', 'cow', 'yak', 'landslide', 'temple-bell'];
 
@@ -105,6 +110,17 @@ export class GameScene extends Phaser.Scene {
   private healingOverlay!: Phaser.GameObjects.Rectangle | null;
   private preHealingSpeed!: number;
 
+  // Death cause tracking
+  private lastHitObstacleType!: ObstacleType | null;
+
+  // First-run state
+  private isFirstRun!: boolean;
+  private obstaclesSpawned!: number;
+  private hasJumped!: boolean;
+  private hintText!: Phaser.GameObjects.Text | null;
+  private lastMilestoneIdx!: number;
+  private comboGlow!: Phaser.GameObjects.Rectangle | null;
+
   constructor() {
     super({ key: 'GameScene' });
   }
@@ -126,6 +142,15 @@ export class GameScene extends Phaser.Scene {
     this.showingRevivePrompt = false;
     this.pointerStartY = 0;
     this.pointerStartTime = 0;
+
+    // First-run state
+    this.isFirstRun = isFirstRun();
+    this.lastHitObstacleType = null;
+    this.obstaclesSpawned = 0;
+    this.hasJumped = false;
+    this.hintText = null;
+    this.lastMilestoneIdx = -1;
+    this.comboGlow = null;
 
     // Devta Blessings reset
     this.isSprintActive = false;
@@ -179,6 +204,19 @@ export class GameScene extends Phaser.Scene {
       this.pointerStartY = pointer.y;
       this.pointerStartTime = Date.now();
       this.player.jump(); // Jump immediately on touch
+      Haptic.light(15);
+      // Dismiss jump hint on first jump
+      if (!this.hasJumped) {
+        this.hasJumped = true;
+        if (this.hintText) {
+          this.tweens.add({
+            targets: this.hintText,
+            alpha: 0,
+            duration: 300,
+            onComplete: () => { this.hintText?.destroy(); this.hintText = null; },
+          });
+        }
+      }
     });
     this.input.on('pointerup', (pointer: Phaser.Input.Pointer) => {
       if (this.isGameOver || this.showingRevivePrompt) return;
@@ -190,7 +228,10 @@ export class GameScene extends Phaser.Scene {
       }
     });
     this.input.keyboard?.on('keydown-SPACE', () => {
-      if (!this.isGameOver && !this.showingRevivePrompt) this.player.jump();
+      if (!this.isGameOver && !this.showingRevivePrompt) {
+        this.player.jump();
+        Haptic.light(15);
+      }
     });
     this.input.keyboard?.on('keydown-DOWN', () => {
       if (!this.isGameOver && !this.showingRevivePrompt) this.player.slide();
@@ -256,9 +297,57 @@ export class GameScene extends Phaser.Scene {
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5, 0).setDepth(10).setAlpha(0);
 
-    // Spawn timers
-    this.scheduleObstacle();
-    this.scheduleCollectible();
+    // Spawn timers — first run gets a delayed start + early collectibles
+    if (this.isFirstRun) {
+      // Welcome gift: 10 free apples
+      ScoreManager.addApples(FIRST_RUN_APPLES);
+      this.appleText.setText(`\u{1F34E} ${ScoreManager.getApples()}`);
+      this.effects.showPowerUpText(`Welcome! \u{1F34E}\u00D7${FIRST_RUN_APPLES}`, '#FF6666');
+
+      // Delay first obstacle so player can orient
+      this.time.delayedCall(FIRST_OBSTACLE_DELAY, () => {
+        if (!this.isGameOver) {
+          this.scheduleObstacle();
+        }
+      });
+
+      // Spawn 2 early collectibles (apples) for immediate reward
+      this.time.delayedCall(1500, () => {
+        if (!this.isGameOver) this.spawnCollectible();
+      });
+      this.time.delayedCall(2500, () => {
+        if (!this.isGameOver) this.spawnCollectible();
+      });
+      this.scheduleCollectible();
+
+      // Show hint text
+      this.hintText = this.add.text(GAME_WIDTH / 2, GROUND_Y - 100, 'Tap to jump!', {
+        fontSize: '16px',
+        fontFamily: 'Arial Black, Arial',
+        color: '#FFFFFF',
+        stroke: '#000000',
+        strokeThickness: 3,
+        resolution: TEXT_RESOLUTION,
+      }).setOrigin(0.5).setDepth(10).setAlpha(0.9);
+
+      // Pulse the hint
+      this.tweens.add({
+        targets: this.hintText,
+        scaleX: 1.1,
+        scaleY: 1.1,
+        duration: 600,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      });
+
+      // Mark as played
+      markPlayed();
+    } else {
+      this.scheduleObstacle();
+      this.scheduleCollectible();
+    }
+
     this.schedulePowerUp();
 
     // Start background music
@@ -314,6 +403,7 @@ export class GameScene extends Phaser.Scene {
       this.effects.showZoneName(ZONE_NAMES[targetZone]);
       this.effects.showNatiCelebration();
       SoundGenerator.playMilestone();
+      Haptic.medium(60);
       this.lastScoreCelebration = Math.floor(score / SCORE_CELEBRATION_INTERVAL);
       // Badge: Spiti Explorer
       BadgeManager.updateStat('highestZone', targetZone);
@@ -327,6 +417,16 @@ export class GameScene extends Phaser.Scene {
       SoundGenerator.playCelebration();
     }
 
+    // Milestone encouragement messages
+    for (let i = MILESTONES.length - 1; i >= 0; i--) {
+      if (score >= MILESTONES[i].score && i > this.lastMilestoneIdx) {
+        this.lastMilestoneIdx = i;
+        this.effects.showMilestoneText(MILESTONES[i].text);
+        Haptic.medium(50);
+        break;
+      }
+    }
+
     // Player slide update
     this.player.updateSlide(delta);
 
@@ -336,6 +436,7 @@ export class GameScene extends Phaser.Scene {
     if (this.wasAirborne && isOnGround) {
       this.player.land();
       this.effects.emitJumpBurst(this.player.x);
+      Haptic.light(25);
     }
     this.wasAirborne = !isOnGround;
 
@@ -351,8 +452,17 @@ export class GameScene extends Phaser.Scene {
     if (this.comboCount > 0) {
       this.comboTimer -= delta;
       if (this.comboTimer <= 0) {
+        // Combo break — show visual puff if combo was significant
+        if (this.comboCount >= 2) {
+          this.effects.showComboBreak(this.comboText.x + 30, this.comboText.y);
+        }
         this.comboCount = 0;
         this.comboText.setAlpha(0);
+        // Remove combo glow if active
+        if (this.comboGlow) {
+          this.comboGlow.destroy();
+          this.comboGlow = null;
+        }
       }
     }
 
@@ -462,7 +572,11 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    const type = Phaser.Utils.Array.GetRandom(OBSTACLE_TYPES);
+    // First 3 obstacles on first run are easy (pothole only)
+    this.obstaclesSpawned++;
+    const type = (this.isFirstRun && this.obstaclesSpawned <= 3)
+      ? 'pothole' as ObstacleType
+      : Phaser.Utils.Array.GetRandom(OBSTACLE_TYPES);
     const obstacle = new Obstacle(this, spawnX, type);
     this.obstacles.add(obstacle);
     (obstacle.body as Phaser.Physics.Arcade.Body).setAllowGravity(false);
@@ -503,13 +617,18 @@ export class GameScene extends Phaser.Scene {
     powerup.setSpeed(this.currentSpeed);
   }
 
-  private handleObstacleHit(): void {
+  private handleObstacleHit(_player: any, obstacle: any): void {
     if (this.isGameOver || this.showingRevivePrompt) return;
+    // Track what killed us for contextual tips
+    if (obstacle && (obstacle as Obstacle).obstacleType) {
+      this.lastHitObstacleType = (obstacle as Obstacle).obstacleType;
+    }
 
     // Lightning charges auto-destroy obstacles
     if (this.lightningCharges > 0) {
       this.lightningCharges--;
       SoundGenerator.playLightning();
+      Haptic.pattern([30, 20, 30, 20, 30]);
       const children = this.obstacles.getChildren() as Obstacle[];
       const closest = children.reduce((min, o) =>
         Math.abs(o.x - this.player.x) < Math.abs(min.x - this.player.x) ? o : min,
@@ -528,6 +647,7 @@ export class GameScene extends Phaser.Scene {
     // Sprint invincibility
     if (this.isSprintActive) {
       this.effects.shakeScreen();
+      Haptic.medium(40);
       const children = this.obstacles.getChildren() as Obstacle[];
       const closest = children.reduce((min, o) =>
         Math.abs(o.x - this.player.x) < Math.abs(min.x - this.player.x) ? o : min,
@@ -545,6 +665,8 @@ export class GameScene extends Phaser.Scene {
       this.removeShield();
       BadgeManager.incrementStat('totalShieldsUsed');
       this.effects.shakeScreen();
+      Haptic.medium(70);
+      this.cameras.main.flash(150, 100, 180, 255, false); // blue flash for shield absorb
       const children = this.obstacles.getChildren() as Obstacle[];
       const closest = children.reduce((min, o) =>
         Math.abs(o.x - this.player.x) < Math.abs(min.x - this.player.x) ? o : min,
@@ -660,6 +782,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     SoundGenerator.playRevive();
+    Haptic.pattern([80, 40, 80]);
     this.effects.showFloatingScore(this.player.x, this.player.y - 20, -REVIVE_COST);
 
     // Badge: Survivor
@@ -674,10 +797,12 @@ export class GameScene extends Phaser.Scene {
     if (this.isHealingActive) this.endHealing();
     if (this.lightningCharges > 0) this.removeLightning();
 
-    // Sound & effects
+    // Sound, effects & haptic
     SoundGenerator.playDeath();
     SoundGenerator.stopMusic();
     this.effects.shakeScreen();
+    Haptic.strong(200);
+    this.cameras.main.flash(200, 255, 50, 50, false); // red flash on death
 
     // Stop timers
     this.obstacleTimer?.destroy();
@@ -707,7 +832,11 @@ export class GameScene extends Phaser.Scene {
     // Check badges
     const { newBadges } = BadgeManager.checkAndUnlock();
 
-    // Cleanup weather
+    // Cleanup effects
+    if (this.comboGlow) {
+      this.comboGlow.destroy();
+      this.comboGlow = null;
+    }
     this.weather.destroy();
     this.dayCycle.destroy();
 
@@ -717,6 +846,7 @@ export class GameScene extends Phaser.Scene {
       this.scene.start('GameOverScene', {
         score: ScoreManager.getScore(),
         newBadges: newBadges.map(b => ({ name: b.name, icon: b.icon })),
+        deathCause: this.lastHitObstacleType || 'pothole',
       });
     });
   }
@@ -734,6 +864,7 @@ export class GameScene extends Phaser.Scene {
     if (isGolden) {
       ScoreManager.addScore(basePoints);
       SoundGenerator.playGoldenMonal();
+      Haptic.pattern([50, 30, 100]);
       this.effects.showGoldenMonalEffect(cx, cy);
       BadgeManager.updateStat('caughtGoldenMonal', true);
       return;
@@ -764,13 +895,49 @@ export class GameScene extends Phaser.Scene {
     const pitchMultiplier = Math.pow(2, (multiplier - 1) / 12);
     SoundGenerator.playCoin(pitchMultiplier);
 
+    // Haptic — scales with combo
+    if (multiplier >= 3) {
+      Haptic.medium(60);
+    } else {
+      Haptic.medium(40);
+    }
+
+    // Green flash on collect
+    this.cameras.main.flash(80, 100, 255, 100, false);
+
     // Effects
     this.effects.emitCollectSparkle(cx, cy);
     this.effects.showFloatingScore(cx, cy, score);
 
-    // Combo HUD
+    // Combo HUD — bouncy scale on each increment
     if (multiplier > 1) {
       this.comboText.setText(`x${multiplier}`).setAlpha(1);
+      // Bouncy scale effect on combo text
+      this.comboText.setScale(1.5);
+      this.tweens.add({
+        targets: this.comboText,
+        scaleX: 1,
+        scaleY: 1,
+        duration: 250,
+        ease: 'Back.easeOut',
+      });
+    }
+
+    // Combo glow border at x4+
+    if (multiplier >= 4 && !this.comboGlow) {
+      this.comboGlow = this.add.rectangle(
+        GAME_WIDTH / 2, GAME_HEIGHT / 2,
+        GAME_WIDTH - 4, GAME_HEIGHT - 4,
+        0xFFD700, 0
+      ).setDepth(14).setStrokeStyle(3, 0xFFD700, 0.4);
+      this.tweens.add({
+        targets: this.comboGlow,
+        alpha: 0.15,
+        duration: 400,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      });
     }
 
     // Score pop effect
@@ -819,6 +986,7 @@ export class GameScene extends Phaser.Scene {
       36, 52, 0x66CCFF, 0.25
     ).setDepth(4);
     SoundGenerator.playPowerUp();
+    Haptic.medium(50);
     this.effects.showPowerUpText('🧣 Kullu Shawl!', '#FF6666');
   }
 
@@ -830,6 +998,7 @@ export class GameScene extends Phaser.Scene {
       36, 52, 0xFF4444, 0.25
     ).setDepth(4);
     SoundGenerator.playSprint();
+    Haptic.strong(100);
     this.effects.showPowerUpText('🔥 Hadimba\'s Sprint!', '#FF4444');
   }
 
@@ -849,6 +1018,7 @@ export class GameScene extends Phaser.Scene {
       36, 52, 0xFFDD00, 0.2
     ).setDepth(4);
     SoundGenerator.playLightning();
+    Haptic.medium(60);
     this.effects.showPowerUpText('⚡ Bijli Mahadev!', '#FFDD00');
   }
 
@@ -869,6 +1039,7 @@ export class GameScene extends Phaser.Scene {
       36, 52, 0x3498DB, 0.25
     ).setDepth(4);
     SoundGenerator.playHealing();
+    Haptic.medium(50);
     this.effects.showPowerUpText('💧 Beas Kund Healing!', '#3498DB');
   }
 

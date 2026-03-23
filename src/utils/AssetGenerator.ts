@@ -8,8 +8,17 @@ export class AssetGenerator {
   }
 
   static generateAll(scene: Phaser.Scene): void {
+    this.generateCoreSprites(scene);
+    this.generateBackgrounds(scene);
+    this.generateExtras(scene);
+    this.finalizeTextures(scene);
+  }
+
+  /** Chunk 1: Player, obstacles, collectibles, power-ups */
+  static generateCoreSprites(scene: Phaser.Scene): void {
     this.generateRunner(scene);
     this.generateRunnerFrames(scene);
+    this.generateRunnerSlide(scene);
     this.generateGround(scene);
     this.generatePothole(scene);
     this.generateMonkey(scene);
@@ -20,7 +29,15 @@ export class AssetGenerator {
     this.generateApple(scene);
     this.generateMonalFeather(scene);
     this.generateDhamPlate(scene);
+    this.generateGoldenMonal(scene);
     this.generateShawlPowerUp(scene);
+    this.generateHadimbaPowerUp(scene);
+    this.generateBijliPowerUp(scene);
+    this.generateBeasPowerUp(scene);
+  }
+
+  /** Chunk 2: Backgrounds and environment */
+  static generateBackgrounds(scene: Phaser.Scene): void {
     this.generateKulluBorder(scene);
     this.generateNatiDancers(scene);
     this.generateSky(scene);
@@ -37,16 +54,17 @@ export class AssetGenerator {
     this.generateMountainsNearSpiti(scene);
     this.generateTreesSpiti(scene);
     this.generateGroundSpiti(scene);
+  }
+
+  /** Chunk 3: Particles & weather */
+  static generateExtras(scene: Phaser.Scene): void {
     this.generateParticles(scene);
-    // New gameplay sprites
-    this.generateRunnerSlide(scene);
-    this.generateGoldenMonal(scene);
-    this.generateHadimbaPowerUp(scene);
-    this.generateBijliPowerUp(scene);
-    this.generateBeasPowerUp(scene);
     this.generateWeatherParticles(scene);
     this.generateStarParticle(scene);
-    // Upscale sprite textures for high-DPI crispness
+  }
+
+  /** Chunk 4: Upscale textures for high-DPI */
+  static finalizeTextures(scene: Phaser.Scene): void {
     this.upscaleTextures(scene);
   }
 
