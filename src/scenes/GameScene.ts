@@ -367,10 +367,11 @@ export class GameScene extends Phaser.Scene {
     // Fade in
     this.cameras.main.fadeIn(400, 0, 0, 0);
 
-    // Game start speech bubble (delayed so player sees it after fade)
+    // Game start speech bubble + vocal yell (delayed so player sees it after fade)
     this.time.delayedCall(1200, () => {
       if (!this.isGameOver) {
         this.showBubble(this.player.x + 20, this.player.y - 65, BUBBLE_POOLS.gameStart);
+        SoundGenerator.playVocalStartYell();
       }
     });
   }
@@ -437,10 +438,11 @@ export class GameScene extends Phaser.Scene {
       this.effects.showNatiCelebration();
       SoundGenerator.playMilestone();
       Haptic.medium(60);
-      // Himachali zone bubble
+      // Himachali zone bubble + vocal whoop
       const zoneBubblePool = targetZone === 1 ? BUBBLE_POOLS.zoneShimla : BUBBLE_POOLS.zoneSpiti;
       this.time.delayedCall(600, () => {
         this.showBubble(this.player.x + 20, this.player.y - 65, zoneBubblePool, '#66CCFF');
+        SoundGenerator.playVocalWhoop();
       });
       this.lastScoreCelebration = Math.floor(score / SCORE_CELEBRATION_INTERVAL);
       // Badge: Spiti Explorer
@@ -460,6 +462,7 @@ export class GameScene extends Phaser.Scene {
       if (score >= MILESTONES[i].score && i > this.lastMilestoneIdx) {
         this.lastMilestoneIdx = i;
         this.effects.showMilestoneText(MILESTONES[i].text);
+        SoundGenerator.playVocalWhoop();
         Haptic.medium(50);
         break;
       }
@@ -558,6 +561,7 @@ export class GameScene extends Phaser.Scene {
         if (vertGap < NEAR_MISS_THRESHOLD + 30 && horizGap < 40 && now - this.lastNearMissTime > NEAR_MISS_COOLDOWN) {
           this.lastNearMissTime = now;
           this.showBubble(this.player.x + 20, this.player.y - 65, BUBBLE_POOLS.nearMiss, '#FFD700');
+          SoundGenerator.playVocalGasp();
           Haptic.light(25);
         }
       }
@@ -839,6 +843,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     SoundGenerator.playRevive();
+    SoundGenerator.playVocalTriumph();
     Haptic.pattern([80, 40, 80]);
     this.effects.showFloatingScore(this.player.x, this.player.y - 20, -REVIVE_COST);
     this.showBubble(this.player.x + 20, this.player.y - 65, BUBBLE_POOLS.revive, '#44FF44');
@@ -861,8 +866,10 @@ export class GameScene extends Phaser.Scene {
     this.effects.shakeScreen();
     Haptic.strong(200);
     this.cameras.main.flash(200, 255, 50, 50, false); // red flash on death
-    // Himachali death quip
+    // Himachali death quip + grunt → sigh
     this.showBubble(this.player.x + 20, this.player.y - 65, BUBBLE_POOLS.death, '#FF6666');
+    SoundGenerator.playVocalGrunt();
+    this.time.delayedCall(400, () => SoundGenerator.playVocalSadSigh());
 
     // Stop timers
     this.obstacleTimer?.destroy();
@@ -926,9 +933,10 @@ export class GameScene extends Phaser.Scene {
       SoundGenerator.playGoldenMonal();
       Haptic.pattern([50, 30, 100]);
       this.effects.showGoldenMonalEffect(cx, cy);
-      // Always show Himachali celebration bubble
+      // Always show Himachali celebration bubble + triumph vocal
       this.time.delayedCall(300, () => {
         this.showBubble(this.player.x + 20, this.player.y - 65, BUBBLE_POOLS.goldenMonal, '#FFD700');
+        SoundGenerator.playVocalTriumph();
       });
       BadgeManager.updateStat('caughtGoldenMonal', true);
       return;
@@ -987,19 +995,22 @@ export class GameScene extends Phaser.Scene {
       });
     }
 
-    // Himachali speech bubbles on collectibles + combos
+    // Himachali speech bubbles + vocal effects on collectibles + combos
     if (multiplier === 5) {
-      // Max combo — always show
+      // Max combo — triumph vocal
       this.showBubble(this.player.x + 20, this.player.y - 65, BUBBLE_POOLS.comboMax, '#FFD700');
+      SoundGenerator.playVocalTriumph();
     } else if (multiplier >= 3) {
-      // High combo — always show
+      // High combo — whoop vocal
       this.showBubble(this.player.x + 20, this.player.y - 65, BUBBLE_POOLS.comboHigh, '#FF8C00');
+      SoundGenerator.playVocalWhoop();
     } else if (Math.random() < 0.3) {
-      // Regular collectible — 30% chance
+      // Regular collectible — 30% chance cheer
       const pool = collectibleType === 'apple' ? BUBBLE_POOLS.apple
         : collectibleType === 'monal-feather' ? BUBBLE_POOLS.feather
         : BUBBLE_POOLS.dham;
       this.showBubble(this.player.x + 20, this.player.y - 65, pool);
+      SoundGenerator.playVocalCheer();
     }
 
     // Combo glow border at x4+
@@ -1065,6 +1076,7 @@ export class GameScene extends Phaser.Scene {
       36, 52, 0x66CCFF, 0.25
     ).setDepth(4);
     SoundGenerator.playPowerUp();
+    SoundGenerator.playVocalHmm();
     Haptic.medium(50);
     this.effects.showPowerUpText('🧣 Kullu Shawl!', '#FF6666');
     this.time.delayedCall(400, () => this.showBubble(this.player.x + 20, this.player.y - 65, BUBBLE_POOLS.shawl, '#66CCFF'));
@@ -1078,6 +1090,7 @@ export class GameScene extends Phaser.Scene {
       36, 52, 0xFF4444, 0.25
     ).setDepth(4);
     SoundGenerator.playSprint();
+    SoundGenerator.playVocalHmm();
     Haptic.strong(100);
     this.effects.showPowerUpText('🔥 Hadimba\'s Sprint!', '#FF4444');
     this.time.delayedCall(400, () => this.showBubble(this.player.x + 20, this.player.y - 65, BUBBLE_POOLS.sprint, '#FF4444'));
@@ -1099,6 +1112,7 @@ export class GameScene extends Phaser.Scene {
       36, 52, 0xFFDD00, 0.2
     ).setDepth(4);
     SoundGenerator.playLightning();
+    SoundGenerator.playVocalHmm();
     Haptic.medium(60);
     this.effects.showPowerUpText('⚡ Bijli Mahadev!', '#FFDD00');
     this.time.delayedCall(400, () => this.showBubble(this.player.x + 20, this.player.y - 65, BUBBLE_POOLS.lightning, '#FFDD00'));
@@ -1121,6 +1135,7 @@ export class GameScene extends Phaser.Scene {
       36, 52, 0x3498DB, 0.25
     ).setDepth(4);
     SoundGenerator.playHealing();
+    SoundGenerator.playVocalHmm();
     Haptic.medium(50);
     this.effects.showPowerUpText('💧 Beas Kund Healing!', '#3498DB');
     this.time.delayedCall(400, () => this.showBubble(this.player.x + 20, this.player.y - 65, BUBBLE_POOLS.healing, '#3498DB'));

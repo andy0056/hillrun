@@ -444,6 +444,303 @@ class SoundGeneratorClass {
     }
   }
 
+  // ─── VOCAL SOUND EFFECTS (Formant Synthesis) ───
+
+  /** Vocal cheer: short "oye!" exclamation for collectible pickups, 250ms */
+  playVocalCheer(): void {
+    if (this._muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const d = 0.25;
+    // Fundamental — chest warmth
+    const f0 = this.ctx.createOscillator();
+    const g0 = this.ctx.createGain();
+    f0.type = 'sine';
+    f0.frequency.setValueAtTime(130, now);
+    f0.frequency.exponentialRampToValueAtTime(160, now + d); // rising pitch = excitement
+    g0.gain.setValueAtTime(0.08, now);
+    g0.gain.exponentialRampToValueAtTime(0.001, now + d);
+    f0.connect(g0).connect(this.ctx.destination);
+    f0.start(now); f0.stop(now + d);
+    // Formant 1 — "oh" vowel
+    const f1 = this.ctx.createOscillator();
+    const g1 = this.ctx.createGain();
+    f1.type = 'sine';
+    f1.frequency.setValueAtTime(800, now);
+    f1.frequency.exponentialRampToValueAtTime(960, now + d);
+    g1.gain.setValueAtTime(0.001, now);
+    g1.gain.exponentialRampToValueAtTime(0.06, now + 0.03);
+    g1.gain.exponentialRampToValueAtTime(0.001, now + d);
+    f1.connect(g1).connect(this.ctx.destination);
+    f1.start(now); f1.stop(now + d);
+    // Formant 2 — brightness
+    const f2 = this.ctx.createOscillator();
+    const g2 = this.ctx.createGain();
+    f2.type = 'sine';
+    f2.frequency.value = 1400;
+    g2.gain.setValueAtTime(0.001, now);
+    g2.gain.exponentialRampToValueAtTime(0.03, now + 0.04);
+    g2.gain.exponentialRampToValueAtTime(0.001, now + d);
+    f2.connect(g2).connect(this.ctx.destination);
+    f2.start(now); f2.stop(now + d);
+  }
+
+  /** Vocal whoop: excited rising sound for combos & milestones, 300ms */
+  playVocalWhoop(): void {
+    if (this._muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const d = 0.3;
+    // Fundamental — strong rising sweep
+    const f0 = this.ctx.createOscillator();
+    const g0 = this.ctx.createGain();
+    f0.type = 'triangle';
+    f0.frequency.setValueAtTime(150, now);
+    f0.frequency.exponentialRampToValueAtTime(250, now + d);
+    g0.gain.setValueAtTime(0.1, now);
+    g0.gain.setValueAtTime(0.08, now + d * 0.7);
+    g0.gain.exponentialRampToValueAtTime(0.001, now + d);
+    f0.connect(g0).connect(this.ctx.destination);
+    f0.start(now); f0.stop(now + d);
+    // Formant 1 — open vowel sweep
+    const f1 = this.ctx.createOscillator();
+    const g1 = this.ctx.createGain();
+    f1.type = 'sine';
+    f1.frequency.setValueAtTime(700, now);
+    f1.frequency.exponentialRampToValueAtTime(1100, now + d);
+    g1.gain.setValueAtTime(0.001, now);
+    g1.gain.exponentialRampToValueAtTime(0.07, now + 0.04);
+    g1.gain.exponentialRampToValueAtTime(0.001, now + d);
+    f1.connect(g1).connect(this.ctx.destination);
+    f1.start(now); f1.stop(now + d);
+    // Formant 2 — high energy
+    const f2 = this.ctx.createOscillator();
+    const g2 = this.ctx.createGain();
+    f2.type = 'sine';
+    f2.frequency.setValueAtTime(1400, now);
+    f2.frequency.exponentialRampToValueAtTime(1800, now + d);
+    g2.gain.setValueAtTime(0.001, now);
+    g2.gain.exponentialRampToValueAtTime(0.04, now + 0.05);
+    g2.gain.exponentialRampToValueAtTime(0.001, now + d);
+    f2.connect(g2).connect(this.ctx.destination);
+    f2.start(now); f2.stop(now + d);
+  }
+
+  /** Vocal gasp: sharp inhale for near-miss dodges, 200ms */
+  playVocalGasp(): void {
+    if (this._muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const d = 0.2;
+    // Breathy noise — inhale character
+    const bufSize = Math.floor(this.ctx.sampleRate * d);
+    const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buf;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 3500;
+    bp.Q.value = 1.5;
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(0.001, now);
+    ng.gain.exponentialRampToValueAtTime(0.08, now + 0.02); // sharp attack
+    ng.gain.exponentialRampToValueAtTime(0.001, now + d);
+    noise.connect(bp).connect(ng).connect(this.ctx.destination);
+    noise.start(now); noise.stop(now + d);
+    // Subtle vocal cord hint
+    const f0 = this.ctx.createOscillator();
+    const g0 = this.ctx.createGain();
+    f0.type = 'sine';
+    f0.frequency.setValueAtTime(350, now);
+    f0.frequency.exponentialRampToValueAtTime(250, now + d);
+    g0.gain.setValueAtTime(0.001, now);
+    g0.gain.exponentialRampToValueAtTime(0.04, now + 0.02);
+    g0.gain.exponentialRampToValueAtTime(0.001, now + d);
+    f0.connect(g0).connect(this.ctx.destination);
+    f0.start(now); f0.stop(now + d);
+  }
+
+  /** Vocal grunt: low "ugh" for death/hits, 200ms */
+  playVocalGrunt(): void {
+    if (this._muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const d = 0.2;
+    // Guttural pitch drop
+    const f0 = this.ctx.createOscillator();
+    const g0 = this.ctx.createGain();
+    f0.type = 'sawtooth';
+    f0.frequency.setValueAtTime(110, now);
+    f0.frequency.exponentialRampToValueAtTime(60, now + d * 0.7);
+    g0.gain.setValueAtTime(0.001, now);
+    g0.gain.exponentialRampToValueAtTime(0.1, now + 0.02);
+    g0.gain.exponentialRampToValueAtTime(0.001, now + d);
+    f0.connect(g0).connect(this.ctx.destination);
+    f0.start(now); f0.stop(now + d);
+    // Breath noise
+    const bufSize = Math.floor(this.ctx.sampleRate * d);
+    const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buf;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 2500;
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(0.001, now);
+    ng.gain.exponentialRampToValueAtTime(0.05, now + 0.02);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + d);
+    noise.connect(hp).connect(ng).connect(this.ctx.destination);
+    noise.start(now); noise.stop(now + d);
+  }
+
+  /** Vocal triumph: two-syllable "woo-hoo!" for rare/special events, 400ms */
+  playVocalTriumph(): void {
+    if (this._muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    // Syllable 1: "woo" (0-150ms)
+    const s1f0 = this.ctx.createOscillator();
+    const s1g0 = this.ctx.createGain();
+    s1f0.type = 'triangle';
+    s1f0.frequency.setValueAtTime(150, now);
+    s1f0.frequency.exponentialRampToValueAtTime(180, now + 0.12);
+    s1g0.gain.setValueAtTime(0.001, now);
+    s1g0.gain.exponentialRampToValueAtTime(0.09, now + 0.02);
+    s1g0.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    s1f0.connect(s1g0).connect(this.ctx.destination);
+    s1f0.start(now); s1f0.stop(now + 0.14);
+
+    const s1f1 = this.ctx.createOscillator();
+    const s1g1 = this.ctx.createGain();
+    s1f1.type = 'sine';
+    s1f1.frequency.value = 700;
+    s1g1.gain.setValueAtTime(0.001, now);
+    s1g1.gain.exponentialRampToValueAtTime(0.05, now + 0.03);
+    s1g1.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    s1f1.connect(s1g1).connect(this.ctx.destination);
+    s1f1.start(now); s1f1.stop(now + 0.14);
+
+    // Syllable 2: "hoo!" (200-400ms) — higher, rising
+    const s2Start = now + 0.18;
+    const s2f0 = this.ctx.createOscillator();
+    const s2g0 = this.ctx.createGain();
+    s2f0.type = 'triangle';
+    s2f0.frequency.setValueAtTime(200, s2Start);
+    s2f0.frequency.exponentialRampToValueAtTime(280, s2Start + 0.2);
+    s2g0.gain.setValueAtTime(0.001, s2Start);
+    s2g0.gain.exponentialRampToValueAtTime(0.1, s2Start + 0.02);
+    s2g0.gain.exponentialRampToValueAtTime(0.001, s2Start + 0.22);
+    s2f0.connect(s2g0).connect(this.ctx.destination);
+    s2f0.start(s2Start); s2f0.stop(s2Start + 0.22);
+
+    const s2f1 = this.ctx.createOscillator();
+    const s2g1 = this.ctx.createGain();
+    s2f1.type = 'sine';
+    s2f1.frequency.setValueAtTime(900, s2Start);
+    s2f1.frequency.exponentialRampToValueAtTime(1200, s2Start + 0.2);
+    s2g1.gain.setValueAtTime(0.001, s2Start);
+    s2g1.gain.exponentialRampToValueAtTime(0.06, s2Start + 0.03);
+    s2g1.gain.exponentialRampToValueAtTime(0.001, s2Start + 0.22);
+    s2f1.connect(s2g1).connect(this.ctx.destination);
+    s2f1.start(s2Start); s2f1.stop(s2Start + 0.22);
+  }
+
+  /** Vocal hmm: contemplative sound for power-up activation, 300ms */
+  playVocalHmm(): void {
+    if (this._muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const d = 0.3;
+    // Fundamental — steady hum
+    const f0 = this.ctx.createOscillator();
+    const g0 = this.ctx.createGain();
+    f0.type = 'sine';
+    f0.frequency.value = 120;
+    g0.gain.setValueAtTime(0.001, now);
+    g0.gain.exponentialRampToValueAtTime(0.07, now + 0.04);
+    g0.gain.setValueAtTime(0.06, now + d * 0.7);
+    g0.gain.exponentialRampToValueAtTime(0.001, now + d);
+    f0.connect(g0).connect(this.ctx.destination);
+    f0.start(now); f0.stop(now + d);
+    // Nasal formant — "mm" → opening "oh"
+    const f1 = this.ctx.createOscillator();
+    const g1 = this.ctx.createGain();
+    f1.type = 'sine';
+    f1.frequency.setValueAtTime(500, now);
+    f1.frequency.exponentialRampToValueAtTime(750, now + d); // nasal → open
+    g1.gain.setValueAtTime(0.001, now);
+    g1.gain.exponentialRampToValueAtTime(0.04, now + 0.05);
+    g1.gain.exponentialRampToValueAtTime(0.001, now + d);
+    f1.connect(g1).connect(this.ctx.destination);
+    f1.start(now); f1.stop(now + d);
+  }
+
+  /** Vocal start yell: energetic "ha!" for game start, 350ms */
+  playVocalStartYell(): void {
+    if (this._muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const d = 0.35;
+    // Fundamental — strong chest tone
+    const f0 = this.ctx.createOscillator();
+    const g0 = this.ctx.createGain();
+    f0.type = 'triangle';
+    f0.frequency.value = 140;
+    g0.gain.setValueAtTime(0.001, now);
+    g0.gain.exponentialRampToValueAtTime(0.1, now + 0.02); // explosive attack
+    g0.gain.setValueAtTime(0.08, now + d * 0.5);
+    g0.gain.exponentialRampToValueAtTime(0.001, now + d);
+    f0.connect(g0).connect(this.ctx.destination);
+    f0.start(now); f0.stop(now + d);
+    // Open "ah" formant
+    const f1 = this.ctx.createOscillator();
+    const g1 = this.ctx.createGain();
+    f1.type = 'sine';
+    f1.frequency.value = 1000;
+    g1.gain.setValueAtTime(0.001, now);
+    g1.gain.exponentialRampToValueAtTime(0.06, now + 0.03);
+    g1.gain.setValueAtTime(0.04, now + d * 0.5);
+    g1.gain.exponentialRampToValueAtTime(0.001, now + d);
+    f1.connect(g1).connect(this.ctx.destination);
+    f1.start(now); f1.stop(now + d);
+    // Projection harmonic
+    const f2 = this.ctx.createOscillator();
+    const g2 = this.ctx.createGain();
+    f2.type = 'sine';
+    f2.frequency.value = 2000;
+    g2.gain.setValueAtTime(0.001, now);
+    g2.gain.exponentialRampToValueAtTime(0.03, now + 0.03);
+    g2.gain.exponentialRampToValueAtTime(0.001, now + d);
+    f2.connect(g2).connect(this.ctx.destination);
+    f2.start(now); f2.stop(now + d);
+  }
+
+  /** Vocal sad sigh: deflated "aww" for game over, 350ms */
+  playVocalSadSigh(): void {
+    if (this._muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const d = 0.35;
+    // Fundamental — falling pitch = deflation
+    const f0 = this.ctx.createOscillator();
+    const g0 = this.ctx.createGain();
+    f0.type = 'sine';
+    f0.frequency.setValueAtTime(130, now);
+    f0.frequency.exponentialRampToValueAtTime(90, now + d);
+    g0.gain.setValueAtTime(0.001, now);
+    g0.gain.exponentialRampToValueAtTime(0.07, now + 0.05); // soft attack
+    g0.gain.exponentialRampToValueAtTime(0.001, now + d);
+    f0.connect(g0).connect(this.ctx.destination);
+    f0.start(now); f0.stop(now + d);
+    // Closing vowel — "aw" to "oh"
+    const f1 = this.ctx.createOscillator();
+    const g1 = this.ctx.createGain();
+    f1.type = 'sine';
+    f1.frequency.setValueAtTime(700, now);
+    f1.frequency.exponentialRampToValueAtTime(500, now + d);
+    g1.gain.setValueAtTime(0.001, now);
+    g1.gain.exponentialRampToValueAtTime(0.04, now + 0.05);
+    g1.gain.exponentialRampToValueAtTime(0.001, now + d);
+    f1.connect(g1).connect(this.ctx.destination);
+    f1.start(now); f1.stop(now + d);
+  }
+
   /** Update music volume based on mute state */
   updateMusicVolume(): void {
     if (this.ctx) {
