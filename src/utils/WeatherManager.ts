@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { GAME_WIDTH, GAME_HEIGHT } from '../config';
+import { SoundGenerator } from './SoundGenerator';
 
 type WeatherType = 'rain' | 'fog' | 'snow' | 'none';
 
@@ -32,6 +33,25 @@ export class WeatherManager {
       case 'snow':
         this.startSnow();
         break;
+    }
+
+    // Start zone-specific ambient sound
+    SoundGenerator.startAmbience(zone);
+  }
+
+  /** Update rain angle based on game speed (higher speed = more tilted rain) */
+  updateWindAngle(speed: number): void {
+    if (this.rainEmitter) {
+      // At 200 speed: 85-95 degrees (near vertical)
+      // At 500 speed: 72-82 degrees (more angled)
+      const angleShift = Math.min((speed - 200) / 300, 1) * 13;
+      (this.rainEmitter as any).particleAngle = { min: 85 - angleShift, max: 95 - angleShift };
+      (this.rainEmitter as any).particleSpeed = { min: 250 + speed * 0.3, max: 400 + speed * 0.3 };
+    }
+    if (this.snowEmitter) {
+      // Snow drifts more at high speed
+      const drift = Math.min((speed - 200) / 300, 1) * 15;
+      (this.snowEmitter as any).particleAngle = { min: 80 - drift, max: 100 - drift };
     }
   }
 

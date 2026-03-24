@@ -8,6 +8,15 @@ class SoundGeneratorClass {
   private droneOsc: OscillatorNode | null = null;
   private droneGain: GainNode | null = null;
 
+  // Ambient soundscape state
+  private ambienceGain: GainNode | null = null;
+  private ambienceNodes: AudioNode[] = [];
+  private ambienceOscs: OscillatorNode[] = [];
+  private ambienceNoises: AudioBufferSourceNode[] = [];
+  private ambienceInterval: number | null = null;
+  private currentAmbienceZone: number = -1;
+  private currentAmbiencePhase: string = '';
+
   init(): void {
     this.ctx = new AudioContext();
     this._muted = localStorage.getItem(MUTE_KEY) === '1';
@@ -424,7 +433,7 @@ class SoundGeneratorClass {
     this.musicInterval = window.setInterval(playBar, barLength * 1000);
   }
 
-  /** Stop background music */
+  /** Stop background music + ambience */
   stopMusic(): void {
     if (this.musicInterval !== null) {
       clearInterval(this.musicInterval);
@@ -442,6 +451,193 @@ class SoundGeneratorClass {
       this.droneGain.gain.setValueAtTime(0, this.ctx?.currentTime || 0);
       this.droneGain = null;
     }
+    this.stopAmbience();
+  }
+
+  // ─── AMBIENT SOUNDSCAPES ───
+
+  /** Start zone-specific ambient audio loop */
+  startAmbience(zone: number): void {
+    if (!this.ctx) return;
+    if (zone === this.currentAmbienceZone) return;
+    this.stopAmbience();
+    this.currentAmbienceZone = zone;
+
+    this.ambienceGain = this.ctx.createGain();
+    this.ambienceGain.gain.value = this._muted ? 0 : 0.025;
+    this.ambienceGain.connect(this.ctx.destination);
+
+    switch (zone) {
+      case 0: this.startKulluAmbience(); break;
+      case 1: this.startShimlaAmbience(); break;
+      case 2: this.startSpitiAmbience(); break;
+    }
+  }
+
+  private startKulluAmbience(): void {
+    if (!this.ctx || !this.ambienceGain) return;
+    // Continuous filtered noise = rain sound
+    const bufSize = this.ctx.sampleRate * 2;
+    const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buf;
+    noise.loop = true;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 800;
+    bp.Q.value = 0.5;
+    const ng = this.ctx.createGain();
+    ng.gain.value = 0.8;
+    noise.connect(bp).connect(ng).connect(this.ambienceGain);
+    noise.start();
+    this.ambienceNoises.push(noise);
+    this.ambienceNodes.push(bp, ng);
+
+    // Wind gust — slow LFO modulating noise volume
+    const lfo = this.ctx.createOscillator();
+    const lfoGain = this.ctx.createGain();
+    lfo.type = 'sine';
+    lfo.frequency.value = 0.3;
+    lfoGain.gain.value = 0.3;
+    lfo.connect(lfoGain).connect(ng.gain);
+    lfo.start();
+    this.ambienceOscs.push(lfo);
+    this.ambienceNodes.push(lfoGain);
+  }
+
+  private startShimlaAmbience(): void {
+    if (!this.ctx || !this.ambienceGain) return;
+    // Wind through deodars — filtered noise
+    const bufSize = this.ctx.sampleRate * 2;
+    const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buf;
+    noise.loop = true;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 500;
+    bp.Q.value = 0.8;
+    const ng = this.ctx.createGain();
+    ng.gain.value = 0.6;
+    noise.connect(bp).connect(ng).connect(this.ambienceGain);
+    noise.start();
+    this.ambienceNoises.push(noise);
+    this.ambienceNodes.push(bp, ng);
+
+    // Distant foghorn — low sine drone
+    const horn = this.ctx.createOscillator();
+    const hg = this.ctx.createGain();
+    horn.type = 'sine';
+    horn.frequency.value = 80;
+    hg.gain.value = 0.15;
+    horn.connect(hg).connect(this.ambienceGain);
+    horn.start();
+    this.ambienceOscs.push(horn);
+    this.ambienceNodes.push(hg);
+  }
+
+  private startSpitiAmbience(): void {
+    if (!this.ctx || !this.ambienceGain) return;
+    // Thin mountain wind — high-pass noise
+    const bufSize = this.ctx.sampleRate * 2;
+    const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buf;
+    noise.loop = true;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 2500;
+    const ng = this.ctx.createGain();
+    ng.gain.value = 0.4;
+    noise.connect(hp).connect(ng).connect(this.ambienceGain);
+    noise.start();
+    this.ambienceNoises.push(noise);
+    this.ambienceNodes.push(hp, ng);
+
+    // Prayer bell chimes — periodic sine pulse
+    this.ambienceInterval = window.setInterval(() => {
+      if (!this.ctx || !this.ambienceGain || this._muted) return;
+      const now = this.ctx.currentTime;
+      const bell = this.ctx.createOscillator();
+      const bg = this.ctx.createGain();
+      bell.type = 'sine';
+      bell.frequency.value = 800 + Math.random() * 200;
+      bg.gain.setValueAtTime(0.001, now);
+      bg.gain.exponentialRampToValueAtTime(0.3, now + 0.05);
+      bg.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
+      bell.connect(bg).connect(this.ambienceGain!);
+      bell.start(now);
+      bell.stop(now + 1.5);
+    }, 4000 + Math.random() * 3000);
+  }
+
+  /** Update ambience for day phase (add crickets at night, warm pad at golden hour) */
+  updateAmbiencePhase(phase: 'day' | 'golden' | 'night'): void {
+    if (!this.ctx || !this.ambienceGain || phase === this.currentAmbiencePhase) return;
+    this.currentAmbiencePhase = phase;
+
+    if (phase === 'night') {
+      // Cricket chirps — fast modulated square wave
+      const cricket = this.ctx.createOscillator();
+      const cGain = this.ctx.createGain();
+      cricket.type = 'square';
+      cricket.frequency.value = 4000;
+      cGain.gain.value = 0.05;
+      // AM modulation for chirp pattern
+      const mod = this.ctx.createOscillator();
+      const modGain = this.ctx.createGain();
+      mod.type = 'square';
+      mod.frequency.value = 8;
+      modGain.gain.value = 0.05;
+      mod.connect(modGain).connect(cGain.gain);
+      cricket.connect(cGain).connect(this.ambienceGain);
+      cricket.start();
+      mod.start();
+      this.ambienceOscs.push(cricket, mod);
+      this.ambienceNodes.push(cGain, modGain);
+    } else if (phase === 'golden') {
+      // Warm sine pad — fifth interval
+      const pad1 = this.ctx.createOscillator();
+      const pad2 = this.ctx.createOscillator();
+      const pg = this.ctx.createGain();
+      pad1.type = 'sine';
+      pad1.frequency.value = 220;
+      pad2.type = 'sine';
+      pad2.frequency.value = 330;
+      pg.gain.value = 0.1;
+      pad1.connect(pg);
+      pad2.connect(pg);
+      pg.connect(this.ambienceGain);
+      pad1.start();
+      pad2.start();
+      this.ambienceOscs.push(pad1, pad2);
+      this.ambienceNodes.push(pg);
+    }
+  }
+
+  /** Stop all ambient audio */
+  stopAmbience(): void {
+    this.ambienceOscs.forEach(o => { try { o.stop(); } catch (_e) {} });
+    this.ambienceNoises.forEach(n => { try { n.stop(); } catch (_e) {} });
+    this.ambienceOscs = [];
+    this.ambienceNoises = [];
+    this.ambienceNodes = [];
+    if (this.ambienceGain) {
+      this.ambienceGain.gain.setValueAtTime(0, this.ctx?.currentTime || 0);
+      this.ambienceGain = null;
+    }
+    if (this.ambienceInterval !== null) {
+      clearInterval(this.ambienceInterval);
+      this.ambienceInterval = null;
+    }
+    this.currentAmbienceZone = -1;
+    this.currentAmbiencePhase = '';
   }
 
   // ─── VOCAL SOUND EFFECTS (Formant Synthesis) ───
@@ -741,7 +937,7 @@ class SoundGeneratorClass {
     f1.start(now); f1.stop(now + d);
   }
 
-  /** Update music volume based on mute state */
+  /** Update music + ambience volume based on mute state */
   updateMusicVolume(): void {
     if (this.ctx) {
       if (this.musicGain) {
@@ -749,6 +945,9 @@ class SoundGeneratorClass {
       }
       if (this.droneGain) {
         this.droneGain.gain.setValueAtTime(this._muted ? 0 : 0.015, this.ctx.currentTime);
+      }
+      if (this.ambienceGain) {
+        this.ambienceGain.gain.setValueAtTime(this._muted ? 0 : 0.025, this.ctx.currentTime);
       }
     }
   }

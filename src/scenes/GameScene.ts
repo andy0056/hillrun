@@ -414,8 +414,25 @@ export class GameScene extends Phaser.Scene {
     // Background scroll
     this.background.update(effectiveSpeed, delta);
 
-    // Day cycle
+    // Day cycle + sky tinting
     this.dayCycle.update(delta);
+    this.background.updateSkyTint(this.dayCycle.getSkyTint());
+
+    // Speed-reactive weather (wind angle adjusts with speed)
+    this.weather.updateWindAngle(this.currentSpeed);
+
+    // Speed-reactive camera micro-sway at high speeds
+    if (this.currentSpeed > 350) {
+      const swayAmount = ((this.currentSpeed - 350) / 150) * 1.5; // 0-1.5px
+      const sway = Math.sin(Date.now() / 400) * swayAmount;
+      this.cameras.main.setScroll(0, sway);
+    }
+
+    // Speed-reactive far mountain opacity (motion blur hint)
+    if (this.currentSpeed > 400) {
+      const blur = 1 - ((this.currentSpeed - 400) / 100) * 0.12; // 1.0 → 0.88
+      this.background.getMountainsFar().setAlpha(Math.max(blur, 0.88));
+    }
 
     // Kullu border scroll (subtle, slower)
     this.kulluBorder.tilePositionX += effectiveSpeed * 0.2 * (delta / 1000);
@@ -438,6 +455,15 @@ export class GameScene extends Phaser.Scene {
       this.effects.showNatiCelebration();
       SoundGenerator.playMilestone();
       Haptic.medium(60);
+
+      // Cinematic zone transition effects
+      this.cameras.main.flash(200, 255, 255, 255, false); // white flash
+      // Camera zoom pulse
+      this.cameras.main.zoomTo(1.02, 300, 'Sine.easeOut', false, (_cam: any, progress: number) => {
+        if (progress >= 1) {
+          this.cameras.main.zoomTo(1, 400, 'Sine.easeIn');
+        }
+      });
       // Himachali zone bubble + vocal whoop
       const zoneBubblePool = targetZone === 1 ? BUBBLE_POOLS.zoneShimla : BUBBLE_POOLS.zoneSpiti;
       this.time.delayedCall(600, () => {
@@ -481,9 +507,9 @@ export class GameScene extends Phaser.Scene {
     }
     this.wasAirborne = !isOnGround;
 
-    // Running dust particles (only when grounded)
+    // Running dust particles (only when grounded, more dust at high speed)
     if (isOnGround) {
-      this.effects.emitRunningDust(this.player.x);
+      this.effects.emitRunningDust(this.player.x, this.currentSpeed);
     }
 
     // Update run animation speed

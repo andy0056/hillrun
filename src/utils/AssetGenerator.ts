@@ -56,11 +56,13 @@ export class AssetGenerator {
     this.generateGroundSpiti(scene);
   }
 
-  /** Chunk 3: Particles & weather */
+  /** Chunk 3: Particles, weather & environmental details */
   static generateExtras(scene: Phaser.Scene): void {
     this.generateParticles(scene);
     this.generateWeatherParticles(scene);
     this.generateStarParticle(scene);
+    this.generateCloud(scene);
+    this.generateBirdSilhouette(scene);
   }
 
   /** Chunk 4: Upscale textures for high-DPI */
@@ -951,6 +953,33 @@ export class AssetGenerator {
     g.fillStyle(0xFFFFFF);
     g.fillRect(0, 0, 2, 2);
     g.generateTexture('particle-star', 2, 2);
+    g.destroy();
+  }
+
+  /** Cloud — overlapping white/gray circles for parallax cloud layer */
+  private static generateCloud(scene: Phaser.Scene): void {
+    const g = this.gfx(scene);
+    g.fillStyle(0xFFFFFF, 0.7);
+    g.fillCircle(20, 12, 10);
+    g.fillCircle(35, 10, 14);
+    g.fillCircle(50, 13, 11);
+    g.fillStyle(0xF0F0F0, 0.5);
+    g.fillCircle(28, 8, 8);
+    g.fillCircle(42, 7, 9);
+    g.generateTexture('cloud', 64, 24);
+    g.destroy();
+  }
+
+  /** Bird silhouette — small dark v-shape for Kullu sky */
+  private static generateBirdSilhouette(scene: Phaser.Scene): void {
+    const g = this.gfx(scene);
+    g.lineStyle(1.5, 0x333333, 0.7);
+    g.beginPath();
+    g.moveTo(0, 4);
+    g.lineTo(4, 0);
+    g.lineTo(8, 4);
+    g.strokePath();
+    g.generateTexture('bird-silhouette', 8, 5);
     g.destroy();
   }
 }

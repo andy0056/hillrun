@@ -24,9 +24,11 @@ export class EffectsManager {
     this.dustEmitter.setDepth(5);
   }
 
-  emitRunningDust(x: number): void {
-    if (this.dustEmitter && Math.random() < 0.3) {
-      this.dustEmitter.emitParticleAt(x, GROUND_Y - 2, 1);
+  emitRunningDust(x: number, speed: number = 200): void {
+    // More dust at higher speeds (30% at 200, 60% at 500)
+    const chance = 0.3 + Math.min((speed - 200) / 300, 1) * 0.3;
+    if (this.dustEmitter && Math.random() < chance) {
+      this.dustEmitter.emitParticleAt(x, GROUND_Y - 2, speed > 400 ? 2 : 1);
     }
   }
 

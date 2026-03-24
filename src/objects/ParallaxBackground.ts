@@ -23,6 +23,12 @@ export class ParallaxBackground {
   private ground: Phaser.GameObjects.TileSprite;
   private currentZone: number = 0;
 
+  // Cloud layer
+  private clouds: Phaser.GameObjects.Sprite[] = [];
+
+  // Environmental details
+  private birdTimer: Phaser.Time.TimerEvent | null = null;
+
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
     this.sky = scene.add.tileSprite(0, 0, GAME_WIDTH, GAME_HEIGHT, 'sky').setOrigin(0, 0).setDepth(-5);
@@ -33,6 +39,51 @@ export class ParallaxBackground {
     const groundHeight = GAME_HEIGHT - GROUND_Y;
     const S = 1 / ASSET_SCALE;
     this.ground = scene.add.tileSprite(0, GROUND_Y, GAME_WIDTH, groundHeight, 'ground').setOrigin(0, 0).setDepth(-1).setTileScale(S, S);
+
+    // Spawn initial clouds
+    this.spawnClouds();
+
+    // Bird silhouettes in Kullu (zone 0)
+    this.scheduleBird();
+  }
+
+  private spawnClouds(): void {
+    // 3-4 clouds at random positions across the sky
+    const count = 3 + Math.floor(Math.random() * 2);
+    for (let i = 0; i < count; i++) {
+      const cloud = this.scene.add.sprite(
+        Math.random() * GAME_WIDTH,
+        40 + Math.random() * 120,
+        'cloud'
+      ).setDepth(-4.5)
+        .setAlpha(0.5 + Math.random() * 0.3)
+        .setScale(0.8 + Math.random() * 0.6);
+      this.clouds.push(cloud);
+    }
+  }
+
+  private scheduleBird(): void {
+    // Only in Kullu (zone 0)
+    this.birdTimer = this.scene.time.addEvent({
+      delay: 15000 + Math.random() * 10000,
+      callback: () => {
+        if (this.currentZone !== 0) return;
+        const bird = this.scene.add.sprite(
+          GAME_WIDTH + 10,
+          60 + Math.random() * 100,
+          'bird-silhouette'
+        ).setDepth(-3.5).setScale(1.5);
+        this.scene.tweens.add({
+          targets: bird,
+          x: -20,
+          y: bird.y + (Math.random() * 30 - 15),
+          duration: 6000 + Math.random() * 3000,
+          ease: 'Linear',
+          onComplete: () => bird.destroy(),
+        });
+      },
+      loop: true,
+    });
   }
 
   update(speed: number, delta: number): void {
@@ -41,6 +92,28 @@ export class ParallaxBackground {
     this.mountainsNear.tilePositionX += speed * 0.3 * factor;
     this.trees.tilePositionX += speed * 0.5 * factor;
     this.ground.tilePositionX += speed * factor;
+
+    // Clouds scroll independently (slower = depth illusion)
+    const cloudSpeed = speed * 0.05 * factor;
+    this.clouds.forEach(cloud => {
+      cloud.x -= cloudSpeed;
+      // Wrap around
+      if (cloud.x < -40) {
+        cloud.x = GAME_WIDTH + 40;
+        cloud.y = 40 + Math.random() * 120;
+      }
+    });
+  }
+
+  /** Apply day cycle tint to sky and clouds */
+  updateSkyTint(tint: number): void {
+    this.sky.setTint(tint);
+    this.clouds.forEach(c => c.setTint(tint));
+  }
+
+  /** Get far mountains reference for speed-reactive opacity */
+  getMountainsFar(): Phaser.GameObjects.TileSprite {
+    return this.mountainsFar;
   }
 
   /** Transition to a new zone with crossfade */
