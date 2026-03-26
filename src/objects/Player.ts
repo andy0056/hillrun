@@ -6,6 +6,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   private hasDoubleJumped: boolean = false;
   private _isSliding: boolean = false;
   private slideTimer: number = 0;
+  private baseScaleX: number = 1;
+  private baseScaleY: number = 1;
 
   constructor(scene: Phaser.Scene, x: number, texturePrefix: string = 'runner') {
     super(scene, x, GROUND_Y - 24, `${texturePrefix}-run-1`);
@@ -14,6 +16,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
     // Display at original 1x size (texture is 2x for high-DPI)
     this.setDisplaySize(32, 48);
+    this.baseScaleX = this.scaleX;
+    this.baseScaleY = this.scaleY;
 
     const body = this.body as Phaser.Physics.Arcade.Body;
     body.setCollideWorldBounds(true);
@@ -138,39 +142,51 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     }
   }
 
+  /** Kill any active scale tweens and reset to 1.0 */
+  private resetScale(): void {
+    this.scene.tweens.killTweensOf(this);
+    this.setScale(this.baseScaleX, this.baseScaleY);
+  }
+
   /** Squash-stretch on jump launch */
   squashJump(): void {
+    this.resetScale();
     this.scene.tweens.add({
       targets: this,
-      scaleY: 1.2,
-      scaleX: 0.85,
+      scaleY: this.baseScaleY * 1.2,
+      scaleX: this.baseScaleX * 0.85,
       duration: 80,
       ease: 'Quad.easeOut',
       yoyo: true,
+      onComplete: () => this.setScale(this.baseScaleX, this.baseScaleY),
     });
   }
 
   /** Squash on landing */
   squashLand(): void {
+    this.resetScale();
     this.scene.tweens.add({
       targets: this,
-      scaleY: 0.8,
-      scaleX: 1.15,
+      scaleY: this.baseScaleY * 0.8,
+      scaleX: this.baseScaleX * 1.15,
       duration: 100,
       ease: 'Quad.easeOut',
       yoyo: true,
+      onComplete: () => this.setScale(this.baseScaleX, this.baseScaleY),
     });
   }
 
   /** Brief pop on collectible pickup */
   popCollect(): void {
+    this.resetScale();
     this.scene.tweens.add({
       targets: this,
-      scaleX: 1.15,
-      scaleY: 1.15,
+      scaleX: this.baseScaleX * 1.15,
+      scaleY: this.baseScaleY * 1.15,
       duration: 80,
       yoyo: true,
       ease: 'Quad.easeOut',
+      onComplete: () => this.setScale(this.baseScaleX, this.baseScaleY),
     });
   }
 }
