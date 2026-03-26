@@ -125,7 +125,6 @@ export class GameScene extends Phaser.Scene {
   private comboGlow!: Phaser.GameObjects.Rectangle | null;
 
   // Visual polish state
-  private bloomFX: any = null;
   private vignetteFX: any = null;
   private colorMatrixFX: any = null;
   private trailTimer: number = 0;
@@ -377,9 +376,9 @@ export class GameScene extends Phaser.Scene {
 
     // PostFX pipeline (WebGL only — postFX is undefined on Canvas)
     if (this.cameras.main.postFX) {
-      this.vignetteFX = this.cameras.main.postFX.addVignette(0.5, 0.5, 0.85, 0.25);
-      this.bloomFX = this.cameras.main.postFX.addBloom(0xffffff, 1, 1, 0.15, 1.2);
+      this.vignetteFX = this.cameras.main.postFX.addVignette(0.5, 0.5, 0.9, 0.15);
       this.colorMatrixFX = this.cameras.main.postFX.addColorMatrix();
+      this.colorMatrixFX.contrast(0.08);
     }
 
     // Game start speech bubble + vocal yell (delayed so player sees it after fade)
@@ -434,13 +433,6 @@ export class GameScene extends Phaser.Scene {
     this.background.updateSkyTint(this.dayCycle.getSkyTint());
     this.background.updateFogTint(this.dayCycle.currentPhase);
 
-    // Speed-reactive bloom
-    if (this.bloomFX) {
-      let bloom = 0.15 + ((this.currentSpeed - INITIAL_SPEED) / (MAX_SPEED - INITIAL_SPEED)) * 0.15;
-      if (this.dayCycle.currentPhase === 'golden') bloom = Math.min(bloom + 0.1, 0.4);
-      this.bloomFX.strength = bloom;
-    }
-
     // Speed-reactive weather (wind angle adjusts with speed)
     this.weather.updateWindAngle(this.currentSpeed);
 
@@ -490,6 +482,7 @@ export class GameScene extends Phaser.Scene {
       // Zone color grading
       if (this.colorMatrixFX) {
         this.colorMatrixFX.reset();
+        this.colorMatrixFX.contrast(0.08);
         if (targetZone === 1) {
           this.colorMatrixFX.desaturate();
           this.colorMatrixFX.brightness(0.95);

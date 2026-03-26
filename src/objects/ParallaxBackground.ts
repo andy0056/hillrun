@@ -49,7 +49,7 @@ export class ParallaxBackground {
       GAME_WIDTH, 120,
       0xCCDDEE, 0
     ).setOrigin(0.5, 0.5).setDepth(-3.5);
-    scene.tweens.add({ targets: this.depthFog, alpha: 0.25, duration: 2000 });
+    scene.tweens.add({ targets: this.depthFog, alpha: 0.1, duration: 2000 });
 
     // Spawn initial clouds
     this.spawnClouds();
