@@ -550,31 +550,6 @@ export class GameScene extends Phaser.Scene {
     // Wind streaks at high speed
     this.effects.updateWindStreaks(this.currentSpeed, delta);
 
-    // Speed trail / afterimage at speed > 350
-    if (this.currentSpeed > 350 && isOnGround) {
-      this.trailTimer -= delta;
-      if (this.trailTimer <= 0) {
-        this.trailTimer = 100;
-        const ghostCount = this.currentSpeed >= MAX_SPEED ? 2 : 1;
-        for (let g = 0; g < ghostCount; g++) {
-          const ghost = this.add.sprite(
-            this.player.x - (g * 8), this.player.y,
-            this.player.texture.key
-          ).setDisplaySize(32, 48).setAlpha(0.3).setTint(0x88CCFF).setDepth(3);
-          this.tweens.add({
-            targets: ghost,
-            alpha: 0,
-            x: ghost.x - 15,
-            duration: 200,
-            ease: 'Linear',
-            onComplete: () => ghost.destroy(),
-          });
-        }
-      }
-    } else {
-      this.trailTimer = 0;
-    }
-
     // Speed lines at very high speed
     if (this.currentSpeed > 400) {
       this.speedLineTimer -= delta;

@@ -201,8 +201,8 @@ export function createGameConfig(scenes: Phaser.Types.Scenes.SceneType[]): Phase
     width: GAME_WIDTH,
     height: GAME_HEIGHT,
     backgroundColor: '#87CEEB',
-    antialias: true,
-    roundPixels: false,
+    antialias: false,
+    roundPixels: true,
     scale: {
       mode: Phaser.Scale.FIT,
       autoCenter: Phaser.Scale.CENTER_BOTH,
