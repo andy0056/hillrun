@@ -550,31 +550,6 @@ export class GameScene extends Phaser.Scene {
     // Wind streaks at high speed
     this.effects.updateWindStreaks(this.currentSpeed, delta);
 
-    // Speed lines at very high speed
-    if (this.currentSpeed > 400) {
-      this.speedLineTimer -= delta;
-      if (this.speedLineTimer <= 0) {
-        this.speedLineTimer = 150;
-        const count = 2 + Math.floor(Math.random() * 2);
-        for (let i = 0; i < count; i++) {
-          const side = Math.random() > 0.5 ? 0 : GAME_WIDTH;
-          const startY = Math.random() * GAME_HEIGHT;
-          const endX = this.player.x + (side === 0 ? 30 : -30);
-          const endY = this.player.y + (Math.random() * 40 - 20);
-          const line = this.add.line(0, 0, side, startY, endX, endY, 0xFFFFFF, 0.1)
-            .setDepth(11).setOrigin(0, 0);
-          this.tweens.add({
-            targets: line,
-            alpha: 0,
-            duration: 200,
-            onComplete: () => line.destroy(),
-          });
-        }
-      }
-    } else {
-      this.speedLineTimer = 0;
-    }
-
     // Update run animation speed
     this.player.updateRunSpeed(effectiveSpeed);
 
