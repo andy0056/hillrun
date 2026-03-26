@@ -26,6 +26,9 @@ export class ParallaxBackground {
   // Cloud layer
   private clouds: Phaser.GameObjects.Sprite[] = [];
 
+  // Atmospheric depth fog
+  private depthFog: Phaser.GameObjects.Rectangle;
+
   // Environmental details
   private birdTimer: Phaser.Time.TimerEvent | null = null;
 
@@ -39,6 +42,14 @@ export class ParallaxBackground {
     const groundHeight = GAME_HEIGHT - GROUND_Y;
     const S = 1 / ASSET_SCALE;
     this.ground = scene.add.tileSprite(0, GROUND_Y, GAME_WIDTH, groundHeight, 'ground').setOrigin(0, 0).setDepth(-1).setTileScale(S, S);
+
+    // Atmospheric depth fog between far and near mountains
+    this.depthFog = scene.add.rectangle(
+      GAME_WIDTH / 2, GROUND_Y - 200 + 60,
+      GAME_WIDTH, 120,
+      0xCCDDEE, 0
+    ).setOrigin(0.5, 0.5).setDepth(-3.5);
+    scene.tweens.add({ targets: this.depthFog, alpha: 0.25, duration: 2000 });
 
     // Spawn initial clouds
     this.spawnClouds();
@@ -109,6 +120,21 @@ export class ParallaxBackground {
   updateSkyTint(tint: number): void {
     this.sky.setTint(tint);
     this.clouds.forEach(c => c.setTint(tint));
+  }
+
+  /** Update depth fog color based on day phase */
+  updateFogTint(phase: string): void {
+    switch (phase) {
+      case 'day':
+        this.depthFog.setFillStyle(0xCCDDEE);
+        break;
+      case 'golden':
+        this.depthFog.setFillStyle(0xFFBB77);
+        break;
+      case 'night':
+        this.depthFog.setFillStyle(0x1A2344);
+        break;
+    }
   }
 
   /** Get far mountains reference for speed-reactive opacity */

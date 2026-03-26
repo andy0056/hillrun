@@ -5,6 +5,7 @@ import { SoundGenerator } from './SoundGenerator';
 export class EffectsManager {
   private scene: Phaser.Scene;
   private dustEmitter: Phaser.GameObjects.Particles.ParticleEmitter | null = null;
+  private windStreakTimer: number = 0;
 
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
@@ -34,7 +35,7 @@ export class EffectsManager {
 
   emitJumpBurst(x: number): void {
     if (this.dustEmitter) {
-      this.dustEmitter.emitParticleAt(x, GROUND_Y - 2, 6);
+      this.dustEmitter.emitParticleAt(x, GROUND_Y - 2, 10);
     }
   }
 
@@ -397,6 +398,78 @@ export class EffectsManager {
       hold: 800,
       onComplete: () => text.destroy(),
     });
+  }
+
+  /** Wind streaks — horizontal white lines at high speed */
+  updateWindStreaks(speed: number, delta: number): void {
+    if (speed < 300) return;
+    this.windStreakTimer -= delta;
+    if (this.windStreakTimer > 0) return;
+
+    const freq = 1000 - ((speed - 300) / 200) * 666;
+    this.windStreakTimer = Math.max(freq, 333);
+
+    const y = 50 + Math.random() * (GROUND_Y - 100);
+    const length = 20 + Math.random() * 20;
+    const streak = this.scene.add.rectangle(
+      GAME_WIDTH + 10, y, length, 2, 0xFFFFFF, 0.4
+    ).setDepth(11).setOrigin(0, 0.5);
+
+    this.scene.tweens.add({
+      targets: streak,
+      x: -50,
+      alpha: 0,
+      duration: 300 + Math.random() * 200,
+      ease: 'Linear',
+      onComplete: () => streak.destroy(),
+    });
+  }
+
+  /** Death impact — colored debris flying outward */
+  emitDeathDebris(x: number, y: number): void {
+    const colors = [0xFF4444, 0xFF8800, 0xFFDD00, 0xFFFFFF];
+    for (let i = 0; i < 10; i++) {
+      const angle = (Math.PI * 2 * i) / 10;
+      const speed = 80 + Math.random() * 100;
+      const size = 3 + Math.random() * 4;
+      const color = colors[Math.floor(Math.random() * colors.length)];
+      const debris = this.scene.add.rectangle(x, y, size, size, color, 1).setDepth(8);
+      this.scene.tweens.add({
+        targets: debris,
+        x: x + Math.cos(angle) * speed,
+        y: y + Math.sin(angle) * speed,
+        alpha: 0,
+        scaleX: 0.3,
+        scaleY: 0.3,
+        duration: 400 + Math.random() * 200,
+        ease: 'Power2',
+        onComplete: () => debris.destroy(),
+      });
+    }
+  }
+
+  /** Sparkle trail from collectible to score text */
+  emitSparkleTrail(fromX: number, fromY: number, toX: number, toY: number): void {
+    const S = ASSET_SCALE;
+    const count = 5;
+    for (let i = 0; i < count; i++) {
+      this.scene.time.delayedCall(i * 40, () => {
+        const progress = i / count;
+        const px = fromX + (toX - fromX) * progress;
+        const py = fromY + (toY - fromY) * progress;
+        const sparkle = this.scene.add.particles(0, 0, 'particle-sparkle', {
+          speed: 0,
+          lifespan: 300,
+          scale: { start: 0.8 / S, end: 0 },
+          alpha: { start: 0.8, end: 0 },
+          quantity: 1,
+          emitting: false,
+        });
+        sparkle.setDepth(12);
+        sparkle.emitParticleAt(px, py, 1);
+        this.scene.time.delayedCall(400, () => sparkle.destroy());
+      });
+    }
   }
 
   /** Speech bubble — small rounded box with text that floats up and fades */

@@ -137,4 +137,40 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       this.anims.msPerFrame = 1000 / (6 + (speed - 200) / 50);
     }
   }
+
+  /** Squash-stretch on jump launch */
+  squashJump(): void {
+    this.scene.tweens.add({
+      targets: this,
+      scaleY: 1.2,
+      scaleX: 0.85,
+      duration: 80,
+      ease: 'Quad.easeOut',
+      yoyo: true,
+    });
+  }
+
+  /** Squash on landing */
+  squashLand(): void {
+    this.scene.tweens.add({
+      targets: this,
+      scaleY: 0.8,
+      scaleX: 1.15,
+      duration: 100,
+      ease: 'Quad.easeOut',
+      yoyo: true,
+    });
+  }
+
+  /** Brief pop on collectible pickup */
+  popCollect(): void {
+    this.scene.tweens.add({
+      targets: this,
+      scaleX: 1.15,
+      scaleY: 1.15,
+      duration: 80,
+      yoyo: true,
+      ease: 'Quad.easeOut',
+    });
+  }
 }

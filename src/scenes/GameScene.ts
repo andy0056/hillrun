@@ -124,6 +124,13 @@ export class GameScene extends Phaser.Scene {
   private lastMilestoneIdx!: number;
   private comboGlow!: Phaser.GameObjects.Rectangle | null;
 
+  // Visual polish state
+  private bloomFX: any = null;
+  private vignetteFX: any = null;
+  private colorMatrixFX: any = null;
+  private trailTimer: number = 0;
+  private speedLineTimer: number = 0;
+
   // Speech bubble state
   private lastNearMissTime!: number;
   private lastBubbleText!: string;
@@ -215,6 +222,7 @@ export class GameScene extends Phaser.Scene {
       this.pointerStartY = pointer.y;
       this.pointerStartTime = Date.now();
       this.player.jump(); // Jump immediately on touch
+      this.player.squashJump();
       Haptic.light(15);
       // Dismiss jump hint on first jump
       if (!this.hasJumped) {
@@ -367,6 +375,13 @@ export class GameScene extends Phaser.Scene {
     // Fade in
     this.cameras.main.fadeIn(400, 0, 0, 0);
 
+    // PostFX pipeline (WebGL only — postFX is undefined on Canvas)
+    if (this.cameras.main.postFX) {
+      this.vignetteFX = this.cameras.main.postFX.addVignette(0.5, 0.5, 0.3, 0.3);
+      this.bloomFX = this.cameras.main.postFX.addBloom(0xffffff, 1, 1, 0.3, 1.2);
+      this.colorMatrixFX = this.cameras.main.postFX.addColorMatrix();
+    }
+
     // Game start speech bubble + vocal yell (delayed so player sees it after fade)
     this.time.delayedCall(1200, () => {
       if (!this.isGameOver) {
@@ -414,9 +429,17 @@ export class GameScene extends Phaser.Scene {
     // Background scroll
     this.background.update(effectiveSpeed, delta);
 
-    // Day cycle + sky tinting
+    // Day cycle + sky tinting + fog
     this.dayCycle.update(delta);
     this.background.updateSkyTint(this.dayCycle.getSkyTint());
+    this.background.updateFogTint(this.dayCycle.currentPhase);
+
+    // Speed-reactive bloom
+    if (this.bloomFX) {
+      let bloom = 0.3 + ((this.currentSpeed - INITIAL_SPEED) / (MAX_SPEED - INITIAL_SPEED)) * 0.2;
+      if (this.dayCycle.currentPhase === 'golden') bloom = Math.min(bloom + 0.15, 0.6);
+      this.bloomFX.strength = bloom;
+    }
 
     // Speed-reactive weather (wind angle adjusts with speed)
     this.weather.updateWindAngle(this.currentSpeed);
@@ -464,6 +487,24 @@ export class GameScene extends Phaser.Scene {
           this.cameras.main.zoomTo(1, 400, 'Sine.easeIn');
         }
       });
+      // Zone color grading
+      if (this.colorMatrixFX) {
+        this.colorMatrixFX.reset();
+        if (targetZone === 1) {
+          this.colorMatrixFX.desaturate();
+          this.colorMatrixFX.brightness(0.95);
+        } else if (targetZone === 2) {
+          this.colorMatrixFX.sepia();
+          this.colorMatrixFX.brightness(1.05);
+        } else {
+          this.colorMatrixFX.saturate(0.1);
+        }
+      }
+      // Camera zoom pulse for "wow" moment
+      this.cameras.main.zoomTo(1.02, 300, 'Sine.easeOut', false, (_cam: any, progress: number) => {
+        if (progress >= 1) this.cameras.main.zoomTo(1, 300, 'Sine.easeIn');
+      });
+
       // Himachali zone bubble + vocal whoop
       const zoneBubblePool = targetZone === 1 ? BUBBLE_POOLS.zoneShimla : BUBBLE_POOLS.zoneSpiti;
       this.time.delayedCall(600, () => {
@@ -502,6 +543,7 @@ export class GameScene extends Phaser.Scene {
     const isOnGround = body.blocked.down || body.touching.down;
     if (this.wasAirborne && isOnGround) {
       this.player.land();
+      this.player.squashLand();
       this.effects.emitJumpBurst(this.player.x);
       Haptic.light(25);
     }
@@ -510,6 +552,59 @@ export class GameScene extends Phaser.Scene {
     // Running dust particles (only when grounded, more dust at high speed)
     if (isOnGround) {
       this.effects.emitRunningDust(this.player.x, this.currentSpeed);
+    }
+
+    // Wind streaks at high speed
+    this.effects.updateWindStreaks(this.currentSpeed, delta);
+
+    // Speed trail / afterimage at speed > 350
+    if (this.currentSpeed > 350 && isOnGround) {
+      this.trailTimer -= delta;
+      if (this.trailTimer <= 0) {
+        this.trailTimer = 100;
+        const ghostCount = this.currentSpeed >= MAX_SPEED ? 2 : 1;
+        for (let g = 0; g < ghostCount; g++) {
+          const ghost = this.add.sprite(
+            this.player.x - (g * 8), this.player.y,
+            this.player.texture.key
+          ).setDisplaySize(32, 48).setAlpha(0.3).setTint(0x88CCFF).setDepth(3);
+          this.tweens.add({
+            targets: ghost,
+            alpha: 0,
+            x: ghost.x - 15,
+            duration: 200,
+            ease: 'Linear',
+            onComplete: () => ghost.destroy(),
+          });
+        }
+      }
+    } else {
+      this.trailTimer = 0;
+    }
+
+    // Speed lines at very high speed
+    if (this.currentSpeed > 400) {
+      this.speedLineTimer -= delta;
+      if (this.speedLineTimer <= 0) {
+        this.speedLineTimer = 150;
+        const count = 2 + Math.floor(Math.random() * 2);
+        for (let i = 0; i < count; i++) {
+          const side = Math.random() > 0.5 ? 0 : GAME_WIDTH;
+          const startY = Math.random() * GAME_HEIGHT;
+          const endX = this.player.x + (side === 0 ? 30 : -30);
+          const endY = this.player.y + (Math.random() * 40 - 20);
+          const line = this.add.line(0, 0, side, startY, endX, endY, 0xFFFFFF, 0.1)
+            .setDepth(11).setOrigin(0, 0);
+          this.tweens.add({
+            targets: line,
+            alpha: 0,
+            duration: 200,
+            onComplete: () => line.destroy(),
+          });
+        }
+      }
+    } else {
+      this.speedLineTimer = 0;
     }
 
     // Update run animation speed
@@ -892,7 +987,8 @@ export class GameScene extends Phaser.Scene {
     this.effects.shakeScreen();
     Haptic.strong(200);
     this.cameras.main.flash(200, 255, 50, 50, false); // red flash on death
-    // Himachali death quip + grunt → sigh
+    // Death debris burst + Himachali death quip + grunt → sigh
+    this.effects.emitDeathDebris(this.player.x, this.player.y);
     this.showBubble(this.player.x + 20, this.player.y - 65, BUBBLE_POOLS.death, '#FF6666');
     SoundGenerator.playVocalGrunt();
     this.time.delayedCall(400, () => SoundGenerator.playVocalSadSigh());
@@ -1003,9 +1099,11 @@ export class GameScene extends Phaser.Scene {
     // Green flash on collect
     this.cameras.main.flash(80, 100, 255, 100, false);
 
-    // Effects
+    // Effects + visual polish
     this.effects.emitCollectSparkle(cx, cy);
     this.effects.showFloatingScore(cx, cy, score);
+    this.effects.emitSparkleTrail(cx, cy, this.scoreText.x + 30, this.scoreText.y);
+    this.player.popCollect();
 
     // Combo HUD — bouncy scale on each increment
     if (multiplier > 1) {
