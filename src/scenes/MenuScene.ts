@@ -6,6 +6,7 @@ import { CostumeManager, COSTUMES, CostumeId } from '../utils/CostumeManager';
 import { BadgeManager } from '../utils/BadgeManager';
 import { isFirstRun } from './TutorialScene';
 import { Haptic } from '../utils/HapticManager';
+import { getDailyChallenge, isDailyChallengeCompleted, getDailyStreak } from '../utils/DailyChallenge';
 
 export class MenuScene extends Phaser.Scene {
   constructor() {
@@ -206,8 +207,47 @@ export class MenuScene extends Phaser.Scene {
       });
     }
 
+    // ─── Daily Devta Challenge Card ───
+    const daily = getDailyChallenge();
+    const dailyDone = isDailyChallengeCompleted();
+    const streak = getDailyStreak();
+    const dailyY = challenge !== null ? 440 : 420;
+
+    // Amber/gold background card
+    this.add.rectangle(GAME_WIDTH / 2, dailyY, GAME_WIDTH - 40, 48, 0x8B6914, 0.15);
+    this.add.rectangle(GAME_WIDTH / 2, dailyY, GAME_WIDTH - 40, 48, 0xFFD700, 0).setStrokeStyle(1, 0xFFD700, 0.4);
+
+    // Devta icon + name
+    this.add.text(GAME_WIDTH / 2, dailyY - 12, `${daily.icon} ${daily.devta}'s Challenge`, {
+      fontSize: '11px',
+      fontFamily: 'Arial Black, Arial',
+      color: dailyDone ? '#44FF44' : '#FFD700',
+      stroke: '#000000',
+      strokeThickness: 1,
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(0.5);
+
+    // Challenge description
+    const descText = dailyDone ? `\u2705 ${daily.title} — Completed!` : `${daily.title}: ${daily.description}`;
+    this.add.text(GAME_WIDTH / 2, dailyY + 8, descText, {
+      fontSize: '10px',
+      fontFamily: 'Arial',
+      color: dailyDone ? '#AAFFAA' : '#FFFFFF',
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(0.5);
+
+    // Streak display
+    if (streak > 1) {
+      this.add.text(GAME_WIDTH - 30, dailyY, `\u{1F525}${streak}`, {
+        fontSize: '12px',
+        fontFamily: 'Arial Black, Arial',
+        color: '#FF8C00',
+        resolution: TEXT_RESOLUTION,
+      }).setOrigin(0.5);
+    }
+
     // ─── How to Play section ───
-    const howY = challenge !== null ? 450 : 440;
+    const howY = (challenge !== null ? 450 : 440) + 55;
 
     this.add.text(GAME_WIDTH / 2, howY, 'HOW TO PLAY', {
       fontSize: '11px',

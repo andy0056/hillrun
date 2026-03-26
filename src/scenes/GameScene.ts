@@ -36,6 +36,8 @@ import {
   NEAR_MISS_COOLDOWN,
   NEAR_MISS_THRESHOLD,
   BUBBLE_POOLS,
+  DAILY_CHALLENGE_REWARD,
+  DEATH_CAPTIONS,
 } from '../config';
 import { Player } from '../objects/Player';
 import { Obstacle, ObstacleType } from '../objects/Obstacle';
@@ -51,6 +53,7 @@ import { BadgeManager } from '../utils/BadgeManager';
 import { CostumeManager } from '../utils/CostumeManager';
 import { isFirstRun, markPlayed } from './TutorialScene';
 import { Haptic } from '../utils/HapticManager';
+import { DailyChallengeTracker, isDailyChallengeCompleted } from '../utils/DailyChallenge';
 
 const OBSTACLE_TYPES: ObstacleType[] = ['pothole', 'monkey', 'cow', 'yak', 'landslide', 'temple-bell'];
 
@@ -130,6 +133,14 @@ export class GameScene extends Phaser.Scene {
   private trailTimer: number = 0;
   private speedLineTimer: number = 0;
 
+  // Daily challenge
+  private challengeTracker!: DailyChallengeTracker;
+  private challengeHud!: Phaser.GameObjects.Text;
+  private challengeJustCompleted!: boolean;
+
+  // Killer obstacle ref for freeze-frame
+  private killerObstacle!: Obstacle | null;
+
   // Speech bubble state
   private lastNearMissTime!: number;
   private lastBubbleText!: string;
@@ -168,6 +179,11 @@ export class GameScene extends Phaser.Scene {
     this.lastNearMissTime = 0;
     this.lastBubbleText = '';
     this.passedObstacles = new Set();
+    this.killerObstacle = null;
+    this.challengeJustCompleted = false;
+
+    // Daily challenge tracker
+    this.challengeTracker = new DailyChallengeTracker();
 
     // Devta Blessings reset
     this.isSprintActive = false;
@@ -315,6 +331,23 @@ export class GameScene extends Phaser.Scene {
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5, 0).setDepth(10).setAlpha(0);
 
+    // Challenge HUD (small progress indicator below shield text)
+    const ch = this.challengeTracker.challengeInfo;
+    if (!this.challengeTracker.isAlreadyDone) {
+      const prog = this.challengeTracker.getProgress();
+      this.challengeHud = this.add.text(GAME_WIDTH / 2, 28, `\u{1F3AF} ${prog.current}/${prog.target}`, {
+        fontSize: '10px',
+        fontFamily: 'Arial',
+        color: '#FFD700',
+        stroke: '#000000',
+        strokeThickness: 2,
+        resolution: TEXT_RESOLUTION,
+      }).setOrigin(0.5, 0).setDepth(10).setAlpha(0.8);
+    } else {
+      // Already done today — no HUD needed
+      this.challengeHud = this.add.text(0, 0, '').setAlpha(0);
+    }
+
     // Spawn timers — first run gets a delayed start + early collectibles
     if (this.isFirstRun) {
       // Welcome gift: 10 free apples
@@ -419,10 +452,12 @@ export class GameScene extends Phaser.Scene {
       this.lastMilestone = currentMilestone;
       SoundGenerator.playMilestone();
       this.effects.showSpeedUp();
-      // Badge: speed demon
+      // Badge: speed demon + daily challenge
       if (this.currentSpeed >= MAX_SPEED) {
         BadgeManager.updateStat('reachedMaxSpeed', true);
       }
+      this.challengeTracker.trackSpeed(this.currentSpeed);
+      this.updateChallengeHud();
     }
 
     // Background scroll
@@ -505,8 +540,10 @@ export class GameScene extends Phaser.Scene {
         SoundGenerator.playVocalWhoop();
       });
       this.lastScoreCelebration = Math.floor(score / SCORE_CELEBRATION_INTERVAL);
-      // Badge: Spiti Explorer
+      // Badge: Spiti Explorer + daily challenge
       BadgeManager.updateStat('highestZone', targetZone);
+      this.challengeTracker.trackZone(targetZone);
+      this.updateChallengeHud();
     }
 
     // 500-point score celebrations
@@ -617,6 +654,9 @@ export class GameScene extends Phaser.Scene {
       const obsId = obs.x * 1000 + obs.y; // rough unique id
       if (obs.x < this.player.x - 10 && !this.passedObstacles.has(obsId)) {
         this.passedObstacles.add(obsId);
+        // Track obstacle passed for daily challenge
+        this.challengeTracker.trackObstaclePassed();
+        this.updateChallengeHud();
         // Check if it was a close call (vertical proximity)
         const playerBody = this.player.body as Phaser.Physics.Arcade.Body;
         const obsBody = obs.body as Phaser.Physics.Arcade.Body;
@@ -627,6 +667,8 @@ export class GameScene extends Phaser.Scene {
           this.showBubble(this.player.x + 20, this.player.y - 65, BUBBLE_POOLS.nearMiss, '#FFD700');
           SoundGenerator.playVocalGasp();
           Haptic.light(25);
+          this.challengeTracker.trackNearMiss();
+          this.updateChallengeHud();
         }
       }
       if (obs.x < -70) {
@@ -810,6 +852,15 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
+    // Save killer obstacle reference for freeze-frame death
+    const children = this.obstacles.getChildren() as Obstacle[];
+    if (children.length > 0) {
+      this.killerObstacle = children.reduce((min, o) =>
+        Math.abs(o.x - this.player.x) < Math.abs(min.x - this.player.x) ? o : min,
+        children[0]
+      );
+    }
+
     this.gameOver();
   }
 
@@ -912,8 +963,9 @@ export class GameScene extends Phaser.Scene {
     this.effects.showFloatingScore(this.player.x, this.player.y - 20, -REVIVE_COST);
     this.showBubble(this.player.x + 20, this.player.y - 65, BUBBLE_POOLS.revive, '#44FF44');
 
-    // Badge: Survivor
+    // Badge: Survivor + daily challenge
     BadgeManager.updateStat('usedRevive', true);
+    this.challengeTracker.trackRevive();
   }
 
   private gameOver(): void {
@@ -924,17 +976,14 @@ export class GameScene extends Phaser.Scene {
     if (this.isHealingActive) this.endHealing();
     if (this.lightningCharges > 0) this.removeLightning();
 
-    // Sound, effects & haptic
+    // ─── FREEZE-FRAME CINEMATIC DEATH ───
+    // T+0: Initial impact
     SoundGenerator.playDeath();
     SoundGenerator.stopMusic();
     this.effects.shakeScreen();
     Haptic.strong(200);
-    this.cameras.main.flash(200, 255, 50, 50, false); // red flash on death
-    // Death debris burst + Himachali death quip + grunt → sigh
-    this.effects.emitDeathDebris(this.player.x, this.player.y);
-    this.showBubble(this.player.x + 20, this.player.y - 65, BUBBLE_POOLS.death, '#FF6666');
+    this.cameras.main.flash(200, 255, 50, 50, false);
     SoundGenerator.playVocalGrunt();
-    this.time.delayedCall(400, () => SoundGenerator.playVocalSadSigh());
 
     // Stop timers
     this.obstacleTimer?.destroy();
@@ -957,6 +1006,40 @@ export class GameScene extends Phaser.Scene {
       (obj as PowerUp).setSpeed(0);
     });
 
+    // T+50ms: Camera begins slow zoom toward player
+    const deathCause = this.lastHitObstacleType || 'pothole';
+    this.cameras.main.zoomTo(1.4, 600, 'Sine.easeInOut');
+    // Scroll camera to center on player
+    this.cameras.main.pan(this.player.x, this.player.y, 600, 'Sine.easeInOut');
+
+    // T+200ms: Highlight killer obstacle with white tint pulse
+    if (this.killerObstacle && this.killerObstacle.active) {
+      this.killerObstacle.setTint(0xFFFFFF);
+      this.tweens.add({
+        targets: this.killerObstacle,
+        alpha: 0.5,
+        duration: 200,
+        yoyo: true,
+        repeat: 2,
+        ease: 'Sine.easeInOut',
+      });
+    }
+
+    // T+300ms: Funny Himachali death caption
+    const captions = DEATH_CAPTIONS[deathCause] || DEATH_CAPTIONS['pothole'];
+    const caption = Phaser.Utils.Array.GetRandom(captions);
+    let captionElements: { bg: Phaser.GameObjects.Rectangle; text: Phaser.GameObjects.Text } | null = null;
+    this.time.delayedCall(300, () => {
+      captionElements = this.effects.showDeathCaption(this.player.x, this.player.y, caption);
+    });
+
+    // T+700ms: Explosion burst + sad sigh
+    this.time.delayedCall(700, () => {
+      this.effects.emitDeathExplosion(this.player.x, this.player.y);
+      SoundGenerator.playVocalSadSigh();
+      Haptic.medium(60);
+    });
+
     // Save best score & update badge stats
     ScoreManager.saveBestScore();
     BadgeManager.updateStat('bestScore', ScoreManager.getScore());
@@ -964,23 +1047,63 @@ export class GameScene extends Phaser.Scene {
     // Check badges
     const { newBadges } = BadgeManager.checkAndUnlock();
 
+    // Finalize daily challenge
+    const challengeCompleted = this.challengeTracker.finalizeRun();
+
     // Cleanup effects
     if (this.comboGlow) {
       this.comboGlow.destroy();
       this.comboGlow = null;
     }
-    this.weather.destroy();
-    this.dayCycle.destroy();
 
-    // Fade out then transition
-    this.cameras.main.fadeOut(400, 0, 0, 0);
-    this.cameras.main.once('camerafadeoutcomplete', () => {
-      this.scene.start('GameOverScene', {
-        score: ScoreManager.getScore(),
-        newBadges: newBadges.map(b => ({ name: b.name, icon: b.icon })),
-        deathCause: this.lastHitObstacleType || 'pothole',
+    // T+1000ms: Begin fade-out + zoom reset
+    this.time.delayedCall(1000, () => {
+      this.weather.destroy();
+      this.dayCycle.destroy();
+
+      // Clean up caption elements
+      if (captionElements) {
+        captionElements.bg.destroy();
+        captionElements.text.destroy();
+      }
+
+      // Reset camera zoom before transition
+      this.cameras.main.setZoom(1);
+      this.cameras.main.resetFX();
+
+      this.cameras.main.fadeOut(400, 0, 0, 0);
+      this.cameras.main.once('camerafadeoutcomplete', () => {
+        this.scene.start('GameOverScene', {
+          score: ScoreManager.getScore(),
+          newBadges: newBadges.map(b => ({ name: b.name, icon: b.icon })),
+          deathCause: deathCause,
+          challengeComplete: challengeCompleted,
+          challengeProgress: this.challengeTracker.getProgress(),
+          challengeInfo: this.challengeTracker.challengeInfo,
+        });
       });
     });
+  }
+
+  /** Update the challenge HUD progress text */
+  private updateChallengeHud(): void {
+    if (this.challengeTracker.isAlreadyDone || this.challengeJustCompleted) return;
+    const prog = this.challengeTracker.getProgress();
+    this.challengeHud.setText(`\u{1F3AF} ${prog.current}/${prog.target}`);
+
+    // Check for mid-run completion
+    if (this.challengeTracker.isComplete && !this.challengeJustCompleted) {
+      this.challengeJustCompleted = true;
+      this.challengeHud.setText('\u{1F3AF} \u2705 COMPLETE!');
+      this.challengeHud.setColor('#44FF44');
+
+      // Reward: bonus apples + celebration
+      ScoreManager.addApples(DAILY_CHALLENGE_REWARD);
+      this.appleText.setText(`\u{1F34E} ${ScoreManager.getApples()}`);
+      this.effects.showChallengeComplete(this.challengeTracker.challengeInfo.devta);
+      SoundGenerator.playVocalTriumph();
+      Haptic.pattern([50, 30, 100, 30, 50]);
+    }
   }
 
   private handleCollectibleCollect(_player: any, collectible: any): void {
@@ -1007,16 +1130,18 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
-    // Track apple collection for revive system + badges
+    // Track apple collection for revive system + badges + daily challenge
     if (collectibleType === 'apple') {
       ScoreManager.addApples(1);
-      this.appleText.setText(`🍎 ${ScoreManager.getApples()}`);
+      this.appleText.setText(`\u{1F34E} ${ScoreManager.getApples()}`);
       BadgeManager.incrementStat('totalApples');
     } else if (collectibleType === 'monal-feather') {
       BadgeManager.incrementStat('totalFeathers');
     } else if (collectibleType === 'dham-plate') {
       BadgeManager.incrementStat('totalDhamPlates');
     }
+    this.challengeTracker.trackCollectible(collectibleType);
+    this.updateChallengeHud();
 
     // Combo system
     this.comboCount++;
@@ -1025,8 +1150,9 @@ export class GameScene extends Phaser.Scene {
     const score = basePoints * multiplier;
     ScoreManager.addScore(score);
 
-    // Badge: Combo King
+    // Badge: Combo King + daily challenge
     BadgeManager.updateStat('maxCombo', multiplier);
+    this.challengeTracker.trackCombo(multiplier);
 
     // Sound (pitch rises with combo)
     const pitchMultiplier = Math.pow(2, (multiplier - 1) / 12);
@@ -1115,8 +1241,9 @@ export class GameScene extends Phaser.Scene {
     const type = p.powerUpType;
     p.destroy();
 
-    // Sound & effects
+    // Sound & effects + daily challenge tracking
     this.effects.emitCollectSparkle(px, py);
+    this.challengeTracker.trackPowerUp(type);
 
     switch (type) {
       case 'shawl':

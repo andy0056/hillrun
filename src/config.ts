@@ -179,6 +179,43 @@ export const BUBBLE_POOLS = {
   ],
 };
 
+// Daily challenge reward
+export const DAILY_CHALLENGE_REWARD = 50;  // bonus apples for completing daily challenge
+
+// Freeze-frame death captions (funny Himachali per obstacle type)
+export const DEATH_CAPTIONS: Record<string, string[]> = {
+  pothole: [
+    'Road Works Dept. sends regards \u{1F573}\uFE0F',
+    'Bhaiji, yeh pothole toh famous hai!',
+    'HP PWD was here... \u{1F605}',
+  ],
+  monkey: [
+    'Bandar ne badla le liya! \u{1F412}',
+    'Shimla ke bandar > tourists',
+    'Oye! Monkey business! \u{1F435}',
+  ],
+  cow: [
+    'Gau mata ka aashirwad! \u{1F404}',
+    'Sacred tackle, bhaiji! \u{1F64F}',
+    'HP Highway Special! \u{1F42E}',
+  ],
+  yak: [
+    'Yak attack! Khapp ho gyi! \u{1F9AC}',
+    'Spiti ka yak, no mercy!',
+    'This yak had beef with you! \u{1F624}',
+  ],
+  landslide: [
+    'NH-5 flashbacks! \u{1FAA8}',
+    'Pahadh toot gaya, ara!',
+    'Landslide season, bhaiji! \u26F0\uFE0F',
+  ],
+  'temple-bell': [
+    'Temple bell ne baja diya! \u{1F514}',
+    'Should\'ve slid, bhaiji!',
+    'Devta said duck! \u{1F64F}',
+  ],
+};
+
 // Text resolution (renders text at native device DPI for sharpness)
 export const TEXT_RESOLUTION = Math.min(window.devicePixelRatio || 1, 3);
 

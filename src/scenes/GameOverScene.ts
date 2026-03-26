@@ -6,6 +6,7 @@ import { generateScoreCard } from '../utils/ScoreCardGenerator';
 import { BadgeManager } from '../utils/BadgeManager';
 import { ObstacleType } from '../objects/Obstacle';
 import { Haptic } from '../utils/HapticManager';
+import { ChallengeDefinition, getDailyStreak } from '../utils/DailyChallenge';
 
 // Contextual death tips with Himachali flavor
 const DEATH_TIPS: Record<string, string> = {
@@ -22,7 +23,14 @@ export class GameOverScene extends Phaser.Scene {
     super({ key: 'GameOverScene' });
   }
 
-  create(data: { score: number; newBadges?: Array<{ name: string; icon: string }>; deathCause?: ObstacleType }): void {
+  create(data: {
+    score: number;
+    newBadges?: Array<{ name: string; icon: string }>;
+    deathCause?: ObstacleType;
+    challengeComplete?: boolean;
+    challengeProgress?: { current: number; target: number };
+    challengeInfo?: ChallengeDefinition;
+  }): void {
     const tS = 1 / ASSET_SCALE;
     const score = data.score;
     const challenge = getChallengeScore();
@@ -138,15 +146,50 @@ export class GameOverScene extends Phaser.Scene {
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5);
 
+    // ─── Daily Challenge Result ───
+    const chInfo = data.challengeInfo;
+    const chComplete = data.challengeComplete;
+    const chProgress = data.challengeProgress;
+    let retryOffset = 0;
+
+    if (chInfo) {
+      if (chComplete) {
+        const streak = getDailyStreak();
+        const streakStr = streak > 1 ? ` \u{1F525}${streak} streak!` : '';
+        const chText = this.add.text(GAME_WIDTH / 2, 305, `\u{1F64F} ${chInfo.devta} is pleased!${streakStr}`, {
+          fontSize: '12px',
+          fontFamily: 'Arial Black, Arial',
+          color: '#44FF44',
+          stroke: '#000000',
+          strokeThickness: 2,
+          resolution: TEXT_RESOLUTION,
+        }).setOrigin(0.5);
+        this.tweens.add({
+          targets: chText,
+          scaleX: 1.08, scaleY: 1.08,
+          duration: 500, yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
+        });
+        retryOffset = 25;
+      } else if (chProgress) {
+        this.add.text(GAME_WIDTH / 2, 305, `\u{1F3AF} ${chInfo.title}: ${chProgress.current}/${chProgress.target} \u2014 try again!`, {
+          fontSize: '10px',
+          fontFamily: 'Arial',
+          color: '#FFD700',
+          resolution: TEXT_RESOLUTION,
+        }).setOrigin(0.5);
+        retryOffset = 25;
+      }
+    }
+
     // Kullu divider
-    this.add.tileSprite(GAME_WIDTH / 2 - 80, 300, 160, 6, 'kullu-border').setOrigin(0, 0).setAlpha(0.5).setTileScale(tS, tS);
+    this.add.tileSprite(GAME_WIDTH / 2 - 80, 320 + retryOffset, 160, 6, 'kullu-border').setOrigin(0, 0).setAlpha(0.5).setTileScale(tS, tS);
 
     // ─── TAP TO RETRY — large, prominent, pulsing ───
-    this.add.rectangle(GAME_WIDTH / 2 + 2, 340, 220, 54, 0x1A3D6E, 0.4);
-    const retryBtn = this.add.rectangle(GAME_WIDTH / 2, 338, 220, 54, 0x27AE60, 1)
+    this.add.rectangle(GAME_WIDTH / 2 + 2, 350 + retryOffset, 220, 54, 0x1A3D6E, 0.4);
+    const retryBtn = this.add.rectangle(GAME_WIDTH / 2, 348 + retryOffset, 220, 54, 0x27AE60, 1)
       .setInteractive({ useHandCursor: true });
-    this.add.rectangle(GAME_WIDTH / 2, 338, 222, 56, 0xFFFFFF, 0.2);
-    const retryText = this.add.text(GAME_WIDTH / 2, 338, '\u25B6  TAP TO RETRY', {
+    this.add.rectangle(GAME_WIDTH / 2, 348 + retryOffset, 222, 56, 0xFFFFFF, 0.2);
+    const retryText = this.add.text(GAME_WIDTH / 2, 348 + retryOffset, '\u25B6  TAP TO RETRY', {
       fontSize: '20px',
       fontFamily: 'Arial Black, Arial',
       color: '#FFFFFF',
@@ -183,7 +226,7 @@ export class GameOverScene extends Phaser.Scene {
     });
 
     // ─── Share Buttons ───
-    const shareY = 390;
+    const shareY = 400 + retryOffset;
     const shareUrl = `https://hillrun.fun?challenge=${score}`;
 
     // Build share message

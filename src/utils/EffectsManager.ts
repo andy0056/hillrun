@@ -522,6 +522,94 @@ export class EffectsManager {
     });
   }
 
+  /** Freeze-frame death caption — large text with dark bg at collision point */
+  showDeathCaption(x: number, y: number, caption: string): { bg: Phaser.GameObjects.Rectangle; text: Phaser.GameObjects.Text } {
+    const captionText = this.scene.add.text(x, y - 40, caption, {
+      fontSize: '14px',
+      fontFamily: 'Arial Black, Arial',
+      color: '#FFFFFF',
+      stroke: '#000000',
+      strokeThickness: 3,
+      resolution: TEXT_RESOLUTION,
+      align: 'center',
+      wordWrap: { width: 200 },
+    }).setOrigin(0.5).setDepth(25).setAlpha(0);
+
+    const tw = captionText.width + 20;
+    const th = captionText.height + 12;
+    const captionBg = this.scene.add.rectangle(x, y - 40, tw, th, 0x000000, 0.8)
+      .setDepth(24).setAlpha(0);
+
+    // Dramatic pop-in
+    this.scene.tweens.add({
+      targets: [captionBg, captionText],
+      alpha: 1,
+      scaleX: { from: 0.3, to: 1 },
+      scaleY: { from: 0.3, to: 1 },
+      duration: 300,
+      ease: 'Back.easeOut',
+    });
+
+    return { bg: captionBg, text: captionText };
+  }
+
+  /** Large death explosion burst — bigger than regular debris */
+  emitDeathExplosion(x: number, y: number): void {
+    const S = ASSET_SCALE;
+    const colors = [0xFF4444, 0xFF8800, 0xFFDD00, 0xFFFFFF, 0xFF6666];
+    const emitter = this.scene.add.particles(0, 0, 'particle-sparkle', {
+      speed: { min: 100, max: 200 },
+      angle: { min: 0, max: 360 },
+      lifespan: 800,
+      scale: { start: 2 / S, end: 0 },
+      alpha: { start: 1, end: 0 },
+      tint: colors,
+      quantity: 25,
+      emitting: false,
+    });
+    emitter.setDepth(20);
+    emitter.emitParticleAt(x, y, 25);
+    this.scene.time.delayedCall(900, () => emitter.destroy());
+  }
+
+  /** Daily challenge completion toast */
+  showChallengeComplete(devta: string): void {
+    const cx = this.scene.cameras.main.centerX;
+    const cy = this.scene.cameras.main.centerY - 80;
+
+    const bg = this.scene.add.rectangle(cx, cy, 260, 40, 0xFFD700, 0.9).setDepth(22);
+    const text = this.scene.add.text(cx, cy, `\u{1F64F} ${devta}'s Blessing! \u2728`, {
+      fontSize: '14px',
+      fontFamily: 'Arial Black, Arial',
+      color: '#333333',
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(0.5).setDepth(23);
+
+    // Golden burst
+    this.scene.cameras.main.flash(400, 255, 215, 0, false);
+
+    // Scale pulse
+    this.scene.tweens.add({
+      targets: [bg, text],
+      scaleX: 1.1,
+      scaleY: 1.1,
+      duration: 300,
+      yoyo: true,
+      repeat: 2,
+      ease: 'Sine.easeInOut',
+    });
+
+    // Fade away
+    this.scene.time.delayedCall(3000, () => {
+      this.scene.tweens.add({
+        targets: [bg, text],
+        alpha: 0,
+        duration: 400,
+        onComplete: () => { bg.destroy(); text.destroy(); },
+      });
+    });
+  }
+
   shakeScreen(): void {
     this.scene.cameras.main.shake(200, 0.01);
   }
