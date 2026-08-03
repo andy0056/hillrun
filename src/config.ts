@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import type { ObstacleType } from './objects/Obstacle';
 
 // Game dimensions (portrait mobile-first)
 export const GAME_WIDTH = 360;
@@ -8,6 +9,13 @@ export const GAME_HEIGHT = 640;
 export const GROUND_Y = 500;
 export const GRAVITY = 800;
 export const JUMP_VELOCITY = -400;
+
+// Elevated obstacles hang at GROUND_Y minus this — low enough that a standing
+// player's body overlaps it (forces a slide) but a sliding player clears it.
+// (Verified empirically against actual Arcade body offsets, not display coords —
+// the 2x-scaled texture's auto-centered body sits well above the sprite's nominal
+// center, so this value looks aggressive on paper but is correct in practice.)
+export const TEMPLE_BELL_Y_OFFSET = 13;
 
 // Speed
 export const INITIAL_SPEED = 200;
@@ -21,6 +29,53 @@ export const OBSTACLE_SPAWN_MAX = 2200;
 // Minimum gap between obstacles (derived from jump physics)
 // Vulnerability window = 0.462s + 0.1s safety buffer, rounded to 0.6s
 export const MIN_OBSTACLE_GAP_TIME = 1.2;
+
+// ─── Pahadi Road Director: authored obstacle patterns ───
+// dt is the time (seconds) after the chunk's first obstacle — converted to a
+// pixel offset at spawn time using the CURRENT speed, so a pattern's reaction
+// window stays constant in seconds regardless of how fast the run has gotten.
+export interface ChunkObstacleDef { type: ObstacleType; dt: number; }
+export interface ChunkDef { name: string; obstacles: ChunkObstacleDef[]; }
+
+export const DOUBLE_CHUNKS: ChunkDef[] = [
+  { name: 'PWD Special', obstacles: [{ type: 'pothole', dt: 0 }, { type: 'pothole', dt: 0.5 }] },
+  { name: 'Cattle Jam', obstacles: [{ type: 'cow', dt: 0 }, { type: 'yak', dt: 0.6 }] },
+  { name: 'Bandar Bridge', obstacles: [{ type: 'monkey', dt: 0 }, { type: 'temple-bell', dt: 0.5 }] },
+  { name: 'Double Landslide', obstacles: [{ type: 'landslide', dt: 0 }, { type: 'landslide', dt: 0.55 }] },
+  { name: 'Bell then Beast', obstacles: [{ type: 'temple-bell', dt: 0 }, { type: 'cow', dt: 0.55 }] },
+  { name: 'Pothole Pair', obstacles: [{ type: 'pothole', dt: 0 }, { type: 'monkey', dt: 0.45 }] },
+];
+
+// The Chai Stall — persistent apple wallet shop
+export const CHAI_STALL_KADAK_CHAI_COST = 30;   // next-run speed head-start + brief shield
+export const CHAI_STALL_SIDDU_COST = 50;        // one extra revive slot this run
+export const CHAI_STALL_STREAK_DIYA_COST = 100; // protects the daily streak once
+export const CHAI_STALL_COSTUME_UNLOCK_COST = 500; // alternate apple-based unlock, per costume
+export const KADAK_CHAI_START_SPEED = 300;
+export const KADAK_CHAI_SHIELD_DURATION = 2000; // ms
+export const KADAK_CHAI_FLAG_KEY = 'hillrun-buff-kadak-chai';
+export const SIDDU_FLAG_KEY = 'hillrun-buff-siddu';
+
+// Dev Sabha — daily streak milestone rewards
+export const STREAK_MILESTONE_3_APPLES = 30;
+export const STREAK_TRAIL_FLAG_KEY = 'hillrun-buff-trail14';
+export const STREAK_TRAIL_INTERVAL = 250; // ms between sparkle bursts while the 14-day trail is active
+
+// Horn Please: HRTC Express — a rare, independently-timed moving obstacle
+export const BUS_EVENT_SCORE_THRESHOLD = 400;
+export const BUS_EVENT_MIN = 10000;      // ms between eligibility checks
+export const BUS_EVENT_MAX = 18000;
+export const BUS_HORN_LEAD_TIME = 1200;  // ms the horn plays before the bus is visible
+export const BUS_SPEED_MULTIPLIER = 1.4;
+
+export const TRIPLE_CHUNKS: ChunkDef[] = [
+  { name: 'Convoy', obstacles: [{ type: 'pothole', dt: 0 }, { type: 'pothole', dt: 0.4 }, { type: 'pothole', dt: 0.8 }] },
+  { name: 'Full Jam', obstacles: [{ type: 'cow', dt: 0 }, { type: 'pothole', dt: 0.45 }, { type: 'yak', dt: 0.9 }] },
+  { name: 'Slide Sandwich', obstacles: [{ type: 'pothole', dt: 0 }, { type: 'temple-bell', dt: 0.4 }, { type: 'pothole', dt: 0.8 }] },
+  { name: 'Triple Threat', obstacles: [{ type: 'monkey', dt: 0 }, { type: 'landslide', dt: 0.4 }, { type: 'monkey', dt: 0.8 }] },
+  { name: 'Bell Gauntlet', obstacles: [{ type: 'temple-bell', dt: 0 }, { type: 'pothole', dt: 0.45 }, { type: 'temple-bell', dt: 0.9 }] },
+  { name: 'Chaos Convoy', obstacles: [{ type: 'landslide', dt: 0 }, { type: 'cow', dt: 0.5 }, { type: 'pothole', dt: 1.0 }] },
+];
 export const MIN_SPAWN_INTERVAL = 1200;
 export const APPLE_SPAWN_MIN = 2000;
 export const APPLE_SPAWN_MAX = 4000;
@@ -177,7 +232,15 @@ export const BUBBLE_POOLS = {
     'Ara, second chance!',
     'Boom Shankar, I\'m back!',
   ],
+  topiReturn: [
+    'Meri topi wapis! \u{1F3A9}',
+    'Ara, topi mil gayi!',
+    'Khoyi hui izzat, wapis! \u{1F64C}',
+  ],
 };
+
+// Topi Vaapsi — reward for reclaiming the topi dropped at your last death spot
+export const TOPI_RETURN_APPLES = 15;
 
 // Daily challenge reward
 export const DAILY_CHALLENGE_REWARD = 50;  // bonus apples for completing daily challenge
@@ -213,6 +276,11 @@ export const DEATH_CAPTIONS: Record<string, string[]> = {
     'Temple bell ne baja diya! \u{1F514}',
     'Should\'ve slid, bhaiji!',
     'Devta said duck! \u{1F64F}',
+  ],
+  'hrtc-bus': [
+    'HRTC never late for you, bhaiji! \u{1F68C}',
+    'Conductor said next stop: heaven',
+    'Bus pass? No, this is a KO pass! \u{1F605}',
   ],
 };
 

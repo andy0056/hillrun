@@ -31,6 +31,10 @@ const CHALLENGES: ChallengeDefinition[] = [
 const COMPLETED_KEY = 'hillrun-daily-completed';
 const STREAK_KEY = 'hillrun-daily-streak';
 const STREAK_DATE_KEY = 'hillrun-daily-streak-date';
+const STREAK_SHIELD_KEY = 'hillrun-streak-shield';
+const MOHRA_COLLECTION_KEY = 'hillrun-mohra-collection';
+
+export type StreakMilestone = 3 | 7 | 14;
 
 // ─── Daily Selection (deterministic from date) ───
 
@@ -45,6 +49,22 @@ export function getDailyChallenge(): ChallengeDefinition {
   return CHALLENGES[getDayIndex()];
 }
 
+export function getAllChallenges(): ChallengeDefinition[] {
+  return CHALLENGES;
+}
+
+export function getTomorrowChallenge(): ChallengeDefinition {
+  return CHALLENGES[(getDayIndex() + 1) % CHALLENGES.length];
+}
+
+/** Hours/minutes until tomorrow's devta challenge unlocks (local midnight) */
+export function getTimeUntilNextChallenge(): { hours: number; minutes: number } {
+  const now = new Date();
+  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0);
+  const ms = midnight.getTime() - now.getTime();
+  return { hours: Math.floor(ms / 3600000), minutes: Math.floor((ms % 3600000) / 60000) };
+}
+
 export function isDailyChallengeCompleted(): boolean {
   return localStorage.getItem(COMPLETED_KEY) === new Date().toDateString();
 }
@@ -53,7 +73,41 @@ export function getDailyStreak(): number {
   return parseInt(localStorage.getItem(STREAK_KEY) || '0', 10);
 }
 
-function markDailyComplete(): void {
+// Streak Diya (Chai Stall purchase) — protects the streak through one missed day
+export function hasStreakShield(): boolean {
+  return localStorage.getItem(STREAK_SHIELD_KEY) === '1';
+}
+
+export function grantStreakShield(): void {
+  localStorage.setItem(STREAK_SHIELD_KEY, '1');
+}
+
+// ─── Dev Sabha: devta mohra collection ───
+
+export function getMohraCollection(): boolean[] {
+  const raw = localStorage.getItem(MOHRA_COLLECTION_KEY);
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length === CHALLENGES.length) return parsed;
+    } catch {
+      // corrupt/old value — fall through to a fresh array
+    }
+  }
+  return new Array(CHALLENGES.length).fill(false);
+}
+
+function markMohraCollected(dayIndex: number): void {
+  const mohras = getMohraCollection();
+  mohras[dayIndex] = true;
+  localStorage.setItem(MOHRA_COLLECTION_KEY, JSON.stringify(mohras));
+}
+
+export function allMohrasCollected(): boolean {
+  return getMohraCollection().every(Boolean);
+}
+
+function markDailyComplete(): { streak: number; milestoneHit: StreakMilestone | null; allMohrasJustCollected: boolean } {
   const today = new Date().toDateString();
   const lastDate = localStorage.getItem(STREAK_DATE_KEY);
 
@@ -63,11 +117,29 @@ function markDailyComplete(): void {
   const wasYesterday = lastDate === yesterday.toDateString();
 
   const currentStreak = getDailyStreak();
-  const newStreak = wasYesterday ? currentStreak + 1 : 1;
+  let newStreak: number;
+  if (wasYesterday) {
+    newStreak = currentStreak + 1;
+  } else if (hasStreakShield()) {
+    // Missed a day, but the Streak Diya protects it once
+    localStorage.removeItem(STREAK_SHIELD_KEY);
+    newStreak = currentStreak + 1;
+  } else {
+    newStreak = 1;
+  }
 
   localStorage.setItem(COMPLETED_KEY, today);
   localStorage.setItem(STREAK_KEY, newStreak.toString());
   localStorage.setItem(STREAK_DATE_KEY, today);
+
+  const wasAllCollected = allMohrasCollected();
+  markMohraCollected(getDayIndex());
+  const allMohrasJustCollected = !wasAllCollected && allMohrasCollected();
+
+  const milestoneHit: StreakMilestone | null =
+    newStreak === 3 ? 3 : newStreak === 7 ? 7 : newStreak === 14 ? 14 : null;
+
+  return { streak: newStreak, milestoneHit, allMohrasJustCollected };
 }
 
 // ─── Per-Run Tracker ───
@@ -181,8 +253,8 @@ export class DailyChallengeTracker {
   }
 
   /** Call on game over to check end-of-run conditions + persist */
-  finalizeRun(): boolean {
-    if (this.alreadyDone) return false;
+  finalizeRun(): { completed: boolean; milestoneHit: StreakMilestone | null; allMohrasJustCollected: boolean } {
+    if (this.alreadyDone) return { completed: false, milestoneHit: null, allMohrasJustCollected: false };
 
     // Check end-of-run conditions
     const c = this.challenge;
@@ -196,9 +268,9 @@ export class DailyChallengeTracker {
     }
 
     if (this.completed) {
-      markDailyComplete();
-      return true;
+      const { milestoneHit, allMohrasJustCollected } = markDailyComplete();
+      return { completed: true, milestoneHit, allMohrasJustCollected };
     }
-    return false;
+    return { completed: false, milestoneHit: null, allMohrasJustCollected: false };
   }
 }

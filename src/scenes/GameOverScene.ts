@@ -1,8 +1,8 @@
 import Phaser from 'phaser';
-import { GAME_WIDTH, GAME_HEIGHT, TEXT_RESOLUTION, ASSET_SCALE, getChallengeScore, ZONE_2_THRESHOLD, ZONE_3_THRESHOLD } from '../config';
+import { GAME_WIDTH, GAME_HEIGHT, TEXT_RESOLUTION, ASSET_SCALE, getChallengeScore, ZONE_2_THRESHOLD, ZONE_3_THRESHOLD, DEATH_CAPTIONS } from '../config';
 import { ScoreManager } from '../utils/ScoreManager';
 import { SoundGenerator } from '../utils/SoundGenerator';
-import { generateScoreCard } from '../utils/ScoreCardGenerator';
+import { generateScoreCard, generateDeathMemeCard } from '../utils/ScoreCardGenerator';
 import { BadgeManager } from '../utils/BadgeManager';
 import { ObstacleType } from '../objects/Obstacle';
 import { Haptic } from '../utils/HapticManager';
@@ -16,6 +16,7 @@ const DEATH_TIPS: Record<string, string> = {
   'yak': 'Yak bada hai, bhaiji! Jaldi jump maar!',
   'landslide': 'Landslide! Aage dekh ke chal, ara!',
   'temple-bell': 'Temple bell! Swipe down karke slide kar, bhaiji!',
+  'hrtc-bus': 'Bus ka horn suna? Uske baad turant jump maar!',
 };
 
 export class GameOverScene extends Phaser.Scene {
@@ -218,6 +219,21 @@ export class GameOverScene extends Phaser.Scene {
       muteBtn.setText(muted ? '\u{1F507}' : '\u{1F50A}');
     });
 
+    // Menu button (top-left)
+    const menuBtn = this.add.text(10, 14, '☰ Menu', {
+      fontSize: '14px',
+      fontFamily: 'Arial',
+      color: '#FFFFFF',
+      stroke: '#000000',
+      strokeThickness: 2,
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(0, 0).setInteractive({ useHandCursor: true });
+    menuBtn.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      pointer.event.stopPropagation();
+      SoundGenerator.playClick();
+      this.scene.start('MenuScene');
+    });
+
     retryBtn.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       pointer.event.stopPropagation();
       SoundGenerator.playClick();
@@ -301,15 +317,32 @@ export class GameOverScene extends Phaser.Scene {
       });
     });
 
-    // ─── Save Card Button ───
-    const cardBtn = this.add.rectangle(GAME_WIDTH / 2, shareY + 42, 130, 32, 0x8B4513, 1)
+    // ─── Save Card / Khatam Card Buttons (side by side) ───
+    const cardBtn = this.add.rectangle(GAME_WIDTH / 2 - 62, shareY + 42, 110, 32, 0x8B4513, 1)
       .setInteractive({ useHandCursor: true });
-    this.add.text(GAME_WIDTH / 2, shareY + 42, '\u{1F4F8} Save Card', {
-      fontSize: '12px',
+    this.add.text(GAME_WIDTH / 2 - 62, shareY + 42, '\u{1F4F8} Save Card', {
+      fontSize: '11px',
       fontFamily: 'Arial Black, Arial',
       color: '#FFFFFF',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5).setDepth(2);
+
+    const khatamBtn = this.add.rectangle(GAME_WIDTH / 2 + 62, shareY + 42, 110, 32, 0x8B1A1A, 1)
+      .setInteractive({ useHandCursor: true });
+    this.add.text(GAME_WIDTH / 2 + 62, shareY + 42, '\u{1F480} Khatam Card', {
+      fontSize: '11px',
+      fontFamily: 'Arial Black, Arial',
+      color: '#FFFFFF',
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(0.5).setDepth(2);
+
+    khatamBtn.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      pointer.event.stopPropagation();
+      SoundGenerator.playClick();
+      const captions = DEATH_CAPTIONS[deathCause] || DEATH_CAPTIONS['pothole'];
+      const caption = Phaser.Utils.Array.GetRandom(captions);
+      generateDeathMemeCard(this, score, deathCause, zoneName, caption);
+    });
 
     cardBtn.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       pointer.event.stopPropagation();

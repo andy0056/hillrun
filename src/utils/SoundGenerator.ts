@@ -218,6 +218,33 @@ class SoundGeneratorClass {
     osc2.stop(now + 0.05);
   }
 
+  /** HRTC bus horn: two detuned sawtooth oscillators gliding 400→320Hz, 400ms */
+  playBusHorn(): void {
+    if (this._muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc1 = this.ctx.createOscillator();
+    const gain1 = this.ctx.createGain();
+    osc1.type = 'sawtooth';
+    osc1.frequency.setValueAtTime(400, now);
+    osc1.frequency.exponentialRampToValueAtTime(320, now + 0.4);
+    gain1.gain.setValueAtTime(0.12, now);
+    gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+    osc1.connect(gain1).connect(this.ctx.destination);
+    osc1.start(now);
+    osc1.stop(now + 0.4);
+
+    const osc2 = this.ctx.createOscillator();
+    const gain2 = this.ctx.createGain();
+    osc2.type = 'sawtooth';
+    osc2.frequency.setValueAtTime(410, now);
+    osc2.frequency.exponentialRampToValueAtTime(330, now + 0.4);
+    gain2.gain.setValueAtTime(0.08, now);
+    gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+    osc2.connect(gain2).connect(this.ctx.destination);
+    osc2.start(now);
+    osc2.stop(now + 0.4);
+  }
+
   /** Revive: ascending healing arpeggio, 300ms */
   playRevive(): void {
     if (this._muted || !this.ctx) return;

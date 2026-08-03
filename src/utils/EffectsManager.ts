@@ -614,6 +614,91 @@ export class EffectsManager {
     this.scene.cameras.main.shake(200, 0.01);
   }
 
+  /** Dev Sabha: all 12 devta mohras collected — Kullu Dussehra rath parade */
+  showRathParade(): void {
+    this.shakeScreen();
+    this.scene.cameras.main.flash(500, 255, 215, 0, false);
+
+    const dholTimer = this.scene.time.addEvent({
+      delay: 300,
+      repeat: 7,
+      callback: () => SoundGenerator.playDhol(),
+    });
+
+    const S = ASSET_SCALE;
+    const dancers: Phaser.GameObjects.Sprite[] = [];
+    const count = 6;
+    const spacing = 44;
+    const startX = (GAME_WIDTH - (count - 1) * spacing) / 2;
+    for (let i = 0; i < count; i++) {
+      const dancer = this.scene.add.sprite(startX + i * spacing, GROUND_Y + 20, 'nati-dancer-0')
+        .setDepth(24).setAlpha(0).setDisplaySize(18, 26);
+      dancers.push(dancer);
+      if (!this.scene.anims.exists('nati-dance')) {
+        this.scene.anims.create({
+          key: 'nati-dance',
+          frames: [{ key: 'nati-dancer-0' }, { key: 'nati-dancer-1' }],
+          frameRate: 4,
+          repeat: -1,
+        });
+      }
+      this.scene.tweens.add({
+        targets: dancer,
+        alpha: 1,
+        y: GROUND_Y + 8,
+        delay: i * 80,
+        duration: 300,
+        ease: 'Back.easeOut',
+        onStart: () => dancer.play('nati-dance'),
+      });
+    }
+
+    const sparkleEmitter = this.scene.add.particles(0, 0, 'particle-sparkle', {
+      x: { min: 0, max: GAME_WIDTH },
+      y: -10,
+      speedY: { min: 40, max: 90 },
+      speedX: { min: -20, max: 20 },
+      lifespan: 2000,
+      scale: { start: 1.5 / S, end: 0 },
+      alpha: { start: 1, end: 0 },
+      quantity: 2,
+      frequency: 80,
+      emitting: true,
+    }).setDepth(23);
+
+    const cx = this.scene.cameras.main.centerX;
+    const cy = this.scene.cameras.main.centerY - 60;
+    const bg = this.scene.add.rectangle(cx, cy, 300, 56, 0xFFD700, 0.92).setDepth(25);
+    const text = this.scene.add.text(cx, cy, '\u{1F389} DUSSEHRA RATH!\nAll Devtas Blessed!', {
+      fontSize: '15px',
+      fontFamily: 'Arial Black, Arial',
+      color: '#333333',
+      align: 'center',
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(0.5).setDepth(26);
+
+    this.scene.tweens.add({
+      targets: [bg, text],
+      scaleX: 1.08,
+      scaleY: 1.08,
+      duration: 400,
+      yoyo: true,
+      repeat: 4,
+      ease: 'Sine.easeInOut',
+    });
+
+    this.scene.time.delayedCall(3200, () => {
+      dholTimer.destroy();
+      sparkleEmitter.destroy();
+      this.scene.tweens.add({
+        targets: [...dancers, bg, text],
+        alpha: 0,
+        duration: 500,
+        onComplete: () => { dancers.forEach(d => d.destroy()); bg.destroy(); text.destroy(); },
+      });
+    });
+  }
+
   destroy(): void {
     this.dustEmitter?.destroy();
   }

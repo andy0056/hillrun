@@ -1,13 +1,15 @@
 import Phaser from 'phaser';
 import { GROUND_Y, APPLE_SCORE_BONUS, FEATHER_SCORE_BONUS, DHAM_SCORE_BONUS, GOLDEN_MONAL_SCORE, ASSET_SCALE } from '../config';
 
-export type CollectibleType = 'apple' | 'monal-feather' | 'dham-plate' | 'golden-monal';
+export type CollectibleType = 'apple' | 'monal-feather' | 'dham-plate' | 'golden-monal' | 'topi';
 
 const COLLECTIBLE_CONFIG: Record<CollectibleType, { textureKey: string; width: number; height: number; points: number }> = {
   'apple': { textureKey: 'apple', width: 24, height: 26, points: APPLE_SCORE_BONUS },
   'monal-feather': { textureKey: 'monal-feather', width: 16, height: 24, points: FEATHER_SCORE_BONUS },
   'dham-plate': { textureKey: 'dham-plate', width: 28, height: 24, points: DHAM_SCORE_BONUS },
   'golden-monal': { textureKey: 'golden-monal', width: 32, height: 28, points: GOLDEN_MONAL_SCORE },
+  // Topi Vaapsi — dropped at death, reclaimed for apples (not score); spawned explicitly, never randomly
+  'topi': { textureKey: 'topi', width: 20, height: 14, points: 0 },
 };
 
 const COLLECTIBLE_TYPES: CollectibleType[] = ['apple', 'apple', 'apple', 'monal-feather', 'monal-feather', 'dham-plate'];

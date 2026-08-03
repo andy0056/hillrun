@@ -1,0 +1,199 @@
+import Phaser from 'phaser';
+import {
+  GAME_WIDTH,
+  GAME_HEIGHT,
+  TEXT_RESOLUTION,
+  ASSET_SCALE,
+  CHAI_STALL_KADAK_CHAI_COST,
+  CHAI_STALL_SIDDU_COST,
+  CHAI_STALL_STREAK_DIYA_COST,
+  KADAK_CHAI_FLAG_KEY,
+  SIDDU_FLAG_KEY,
+} from '../config';
+import { ScoreManager } from '../utils/ScoreManager';
+import { SoundGenerator } from '../utils/SoundGenerator';
+import { CostumeManager, COSTUMES } from '../utils/CostumeManager';
+import { hasStreakShield, grantStreakShield } from '../utils/DailyChallenge';
+import { Haptic } from '../utils/HapticManager';
+
+export class ChaiStallScene extends Phaser.Scene {
+  private walletText!: Phaser.GameObjects.Text;
+
+  constructor() {
+    super({ key: 'ChaiStallScene' });
+  }
+
+  create(): void {
+    const tS = 1 / ASSET_SCALE;
+
+    this.add.tileSprite(0, 0, GAME_WIDTH, GAME_HEIGHT, 'sky').setOrigin(0, 0);
+    this.add.tileSprite(0, 0, GAME_WIDTH, 8, 'kullu-border').setOrigin(0, 0).setAlpha(0.85).setTileScale(tS, tS);
+    this.add.tileSprite(0, GAME_HEIGHT - 8, GAME_WIDTH, 8, 'kullu-border').setOrigin(0, 0).setAlpha(0.85).setTileScale(tS, tS);
+
+    // Back to menu
+    const backBtn = this.add.text(10, 14, '← Menu', {
+      fontSize: '14px',
+      fontFamily: 'Arial',
+      color: '#FFFFFF',
+      stroke: '#000000',
+      strokeThickness: 2,
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(0, 0).setInteractive({ useHandCursor: true });
+    backBtn.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      pointer.event.stopPropagation();
+      SoundGenerator.playClick();
+      this.scene.start('MenuScene');
+    });
+
+    // Mute toggle
+    const muteBtn = this.add.text(GAME_WIDTH - 10, 14, SoundGenerator.muted ? '\u{1F507}' : '\u{1F50A}', {
+      fontSize: '18px',
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(1, 0).setInteractive({ useHandCursor: true });
+    muteBtn.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      pointer.event.stopPropagation();
+      const muted = SoundGenerator.toggleMute();
+      muteBtn.setText(muted ? '\u{1F507}' : '\u{1F50A}');
+    });
+
+    // Title
+    this.add.text(GAME_WIDTH / 2, 60, '☕ Chai Stall', {
+      fontSize: '28px',
+      fontFamily: 'Arial Black, Arial',
+      color: '#2B5EA7',
+      stroke: '#FFFFFF',
+      strokeThickness: 4,
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(0.5);
+    this.add.text(GAME_WIDTH / 2, 88, 'Roadside Dhaba', {
+      fontSize: '12px',
+      fontFamily: 'Arial',
+      color: '#4A7C59',
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(0.5);
+
+    // Wallet
+    this.add.rectangle(GAME_WIDTH / 2, 122, GAME_WIDTH - 60, 36, 0x8B6914, 0.15).setStrokeStyle(1, 0xFFD700, 0.4);
+    this.walletText = this.add.text(GAME_WIDTH / 2, 122, `\u{1F34E} ${ScoreManager.getWalletApples()} apples`, {
+      fontSize: '16px',
+      fontFamily: 'Arial Black, Arial',
+      color: '#FFD700',
+      stroke: '#000000',
+      strokeThickness: 2,
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(0.5);
+
+    let y = 168;
+    const rowH = 66;
+
+    y = this.buildRow(y, rowH, 'chai-tumbler', 20, 24, 'Kadak Chai', 'Next run: faster start + shield', CHAI_STALL_KADAK_CHAI_COST, () => {
+      return localStorage.getItem(KADAK_CHAI_FLAG_KEY) === '1';
+    }, () => {
+      if (!ScoreManager.spendWalletApples(CHAI_STALL_KADAK_CHAI_COST)) return false;
+      localStorage.setItem(KADAK_CHAI_FLAG_KEY, '1');
+      return true;
+    });
+
+    y = this.buildRow(y, rowH, 'siddu', 26, 20, 'Siddu', 'One extra revive this run', CHAI_STALL_SIDDU_COST, () => {
+      return localStorage.getItem(SIDDU_FLAG_KEY) === '1';
+    }, () => {
+      if (!ScoreManager.spendWalletApples(CHAI_STALL_SIDDU_COST)) return false;
+      localStorage.setItem(SIDDU_FLAG_KEY, '1');
+      return true;
+    });
+
+    y = this.buildRow(y, rowH, 'diya', 20, 22, 'Streak Diya', 'Protects your streak once', CHAI_STALL_STREAK_DIYA_COST, () => {
+      return hasStreakShield();
+    }, () => {
+      if (!ScoreManager.spendWalletApples(CHAI_STALL_STREAK_DIYA_COST)) return false;
+      grantStreakShield();
+      return true;
+    });
+
+    // Costume unlocks — only for costumes not yet unlocked
+    const unlocked = CostumeManager.getUnlocked();
+    const lockedCostumes = COSTUMES.filter(c => c.appleUnlockCost && !unlocked.includes(c.id));
+    for (const costume of lockedCostumes) {
+      const prefix = CostumeManager.getTexturePrefix(costume.id);
+      const spriteKey = `${prefix}-run-1`;
+      y = this.buildRow(y, rowH, this.textures.exists(spriteKey) ? spriteKey : 'runner-run-1', 24, 34, costume.name, costume.description, costume.appleUnlockCost!, () => {
+        return CostumeManager.getUnlocked().includes(costume.id);
+      }, () => {
+        return CostumeManager.unlockWithApples(costume.id);
+      });
+    }
+
+    this.cameras.main.fadeIn(300, 0, 0, 0);
+  }
+
+  /** Draws one shop row and wires its buy button. Returns the y for the next row. */
+  private buildRow(
+    y: number,
+    rowH: number,
+    spriteKey: string,
+    dw: number,
+    dh: number,
+    name: string,
+    description: string,
+    cost: number,
+    isOwned: () => boolean,
+    /** Spends apples and applies the effect atomically; returns whether it succeeded */
+    attemptPurchase: () => boolean,
+  ): number {
+    const cy = y + rowH / 2;
+    this.add.rectangle(GAME_WIDTH / 2, cy, GAME_WIDTH - 32, rowH - 8, 0x1A1A2E, 0.12).setStrokeStyle(1, 0x1A1A2E, 0.2);
+    this.add.sprite(36, cy, spriteKey).setDisplaySize(dw, dh);
+
+    this.add.text(60, cy - 12, name, {
+      fontSize: '13px',
+      fontFamily: 'Arial Black, Arial',
+      color: '#2B5EA7',
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(0, 0.5);
+    this.add.text(60, cy + 8, description, {
+      fontSize: '10px',
+      fontFamily: 'Arial',
+      color: '#666666',
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(0, 0.5);
+
+    const buyBtn = this.add.rectangle(GAME_WIDTH - 56, cy, 78, 32, 0x27AE60, 1).setInteractive({ useHandCursor: true });
+    const buyText = this.add.text(GAME_WIDTH - 56, cy, `\u{1F34E} ${cost}`, {
+      fontSize: '12px',
+      fontFamily: 'Arial Black, Arial',
+      color: '#FFFFFF',
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(0.5).setDepth(2);
+
+    const refresh = () => {
+      if (isOwned()) {
+        buyBtn.setFillStyle(0x888888);
+        buyBtn.disableInteractive();
+        buyText.setText('✓ Ready');
+      } else if (ScoreManager.getWalletApples() < cost) {
+        buyBtn.setFillStyle(0xAA6666);
+        buyText.setText(`\u{1F34E} ${cost}`);
+      } else {
+        buyBtn.setFillStyle(0x27AE60);
+        buyText.setText(`\u{1F34E} ${cost}`);
+      }
+    };
+    refresh();
+
+    buyBtn.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      pointer.event.stopPropagation();
+      if (isOwned()) return;
+      if (!attemptPurchase()) {
+        SoundGenerator.playClick();
+        this.cameras.main.shake(150, 0.004);
+        return;
+      }
+      SoundGenerator.playPowerUp();
+      Haptic.medium(50);
+      this.walletText.setText(`\u{1F34E} ${ScoreManager.getWalletApples()} apples`);
+      refresh();
+    });
+
+    return y + rowH;
+  }
+}

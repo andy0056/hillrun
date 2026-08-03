@@ -22,6 +22,8 @@ export class AssetGenerator {
     this.generateRunner(scene);
     this.generateRunnerFrames(scene);
     this.generateRunnerSlide(scene);
+    this.generateTopi(scene);
+    this.generateCairn(scene);
     this.generateGround(scene);
     this.generatePothole(scene);
     this.generateMonkey(scene);
@@ -29,10 +31,14 @@ export class AssetGenerator {
     this.generateYak(scene);
     this.generateLandslideRocks(scene);
     this.generateTempleBell(scene);
+    this.generateBus(scene);
     this.generateApple(scene);
     this.generateMonalFeather(scene);
     this.generateDhamPlate(scene);
     this.generateGoldenMonal(scene);
+    this.generateChaiTumbler(scene);
+    this.generateSiddu(scene);
+    this.generateDiya(scene);
     this.generateShawlPowerUp(scene);
     this.generateHadimbaPowerUp(scene);
     this.generateBijliPowerUp(scene);
@@ -72,8 +78,10 @@ export class AssetGenerator {
     const S = ASSET_SCALE;
     const keys = [
       'runner', 'runner-run-0', 'runner-run-1', 'runner-run-2', 'runner-jump', 'runner-dead', 'runner-slide',
-      'pothole', 'monkey', 'cow', 'yak', 'landslide', 'temple-bell',
+      'topi', 'cairn',
+      'pothole', 'monkey', 'cow', 'yak', 'landslide', 'temple-bell', 'hrtc-bus',
       'apple', 'monal-feather', 'dham-plate', 'golden-monal',
+      'chai-tumbler', 'siddu', 'diya',
       'shawl-powerup', 'hadimba-powerup', 'bijli-powerup', 'beas-powerup',
       'kullu-border', 'nati-dancer-0', 'nati-dancer-1',
       'ground', 'ground-shimla', 'ground-spiti',
@@ -381,6 +389,74 @@ export class AssetGenerator {
     g.fillStyle(0x8B5A30);
     g.fillRect(1, 45, 5, 1); g.fillRect(24, 45, 4, 1);
     g.generateTexture('runner-slide', 32, 48);
+    g.destroy();
+  }
+
+  /** Standalone topi (cap) — extracted from generateRunner's head decoration, for Topi Vaapsi */
+  private static generateTopi(scene: Phaser.Scene): void {
+    const g = this.gfx(scene);
+    // Outline
+    g.fillStyle(OL);
+    g.fillTriangle(2, 15, 12, 1, 22, 15);
+    // Fill — gradient
+    g.fillStyle(0x8B1A1A);
+    g.fillTriangle(3, 14, 12, 2, 21, 14);
+    g.fillStyle(0xD43B3B);
+    g.fillTriangle(6, 14, 12, 5, 12, 14);
+    // Gold band
+    g.fillStyle(0xFFD700);
+    g.fillRect(4, 12, 16, 2);
+    g.fillStyle(0xFFEE44);
+    g.fillRect(4, 12, 16, 1);
+    g.generateTexture('topi', 24, 16);
+    g.destroy();
+  }
+
+  /** Stone cairn + Spiti-style prayer flags — marks the player's best-score distance mid-run */
+  private static generateCairn(scene: Phaser.Scene): void {
+    const g = this.gfx(scene);
+    // Flag pole, planted into the stone pile below
+    g.fillStyle(OL);
+    g.fillRect(17, 2, 5, 46);
+    g.fillStyle(0x5A4430);
+    g.fillRect(18, 3, 3, 44);
+    // Rope
+    g.lineStyle(1, 0x5A4430);
+    g.beginPath(); g.moveTo(19, 8); g.lineTo(6, 12); g.strokePath();
+    g.beginPath(); g.moveTo(20, 8); g.lineTo(34, 12); g.strokePath();
+    // Prayer flags (5 traditional colors, matching the Spiti background pattern)
+    const colors = [0x3355CC, 0xEEEEEE, 0xCC2222, 0x22AA22, 0xDDAA00];
+    for (let f = 0; f < 5; f++) {
+      g.fillStyle(colors[f]);
+      const fx = 4 + f * 7;
+      const fy = 8 + f;
+      g.fillRect(fx, fy, 6, 7);
+      g.fillStyle(0x000000, 0.12);
+      g.fillRect(fx, fy + 5, 6, 2);
+    }
+    // Cairn stones — stacked, largest at base, each outline→fill→highlight
+    g.fillStyle(OL);
+    g.fillEllipse(19, 48, 30, 16);
+    g.fillStyle(0x7A7A7A);
+    g.fillEllipse(19, 48, 27, 13);
+    g.fillStyle(0x999999);
+    g.fillEllipse(15, 45, 12, 7);
+
+    g.fillStyle(OL);
+    g.fillEllipse(19, 38, 22, 13);
+    g.fillStyle(0x8A8A8A);
+    g.fillEllipse(19, 38, 19, 10);
+    g.fillStyle(0xAAAAAA);
+    g.fillEllipse(15, 35, 9, 5);
+
+    g.fillStyle(OL);
+    g.fillEllipse(19, 29, 16, 10);
+    g.fillStyle(0x6B6B6B);
+    g.fillEllipse(19, 29, 13, 7);
+    g.fillStyle(0x999999);
+    g.fillEllipse(16, 27, 7, 4);
+
+    g.generateTexture('cairn', 40, 56);
     g.destroy();
   }
 
@@ -704,6 +780,71 @@ export class AssetGenerator {
     g.destroy();
   }
 
+  private static generateBus(scene: Phaser.Scene): void {
+    const g = this.gfx(scene);
+    // Body outline
+    g.fillStyle(OL);
+    g.fillRect(1, 9, 54, 24);
+    // Body — cream base
+    g.fillStyle(0xF0EAD6);
+    g.fillRect(2, 10, 52, 22);
+    // Cream highlight (upper strip)
+    g.fillStyle(0xFFFDF5);
+    g.fillRect(2, 10, 52, 4);
+    // Green livery band (lower half — HRTC colors)
+    g.fillStyle(0x1E7A3C);
+    g.fillRect(2, 24, 52, 8);
+    g.fillStyle(0x2A9950);
+    g.fillRect(2, 24, 52, 3);
+    // Windows — row of tinted panes
+    g.fillStyle(OL);
+    g.fillRect(5, 13, 40, 10);
+    g.fillStyle(0x4A90C4);
+    for (let i = 0; i < 6; i++) g.fillRect(6 + i * 6.6, 14, 5, 8);
+    g.fillStyle(0x7BB8E0);
+    for (let i = 0; i < 6; i++) g.fillRect(6 + i * 6.6, 14, 5, 3);
+    // Windshield (front)
+    g.fillStyle(OL);
+    g.fillRect(47, 12, 7, 12);
+    g.fillStyle(0x6BAEDD);
+    g.fillRect(48, 13, 5, 10);
+    // Roof
+    g.fillStyle(OL);
+    g.fillRect(3, 6, 50, 5);
+    g.fillStyle(0x1E7A3C);
+    g.fillRect(4, 7, 48, 3);
+    // Roof carrier rail + stacked luggage
+    g.fillStyle(0x3A2A1A);
+    g.fillRect(6, 4, 44, 2);
+    g.fillStyle(0x8B4513);
+    g.fillRect(10, 0, 8, 5);
+    g.fillStyle(0xA0522D);
+    g.fillRect(10, 0, 8, 2);
+    g.fillStyle(0xCC3333);
+    g.fillRect(22, 1, 7, 4);
+    g.fillStyle(0xDD5555);
+    g.fillRect(22, 1, 7, 1.5);
+    g.fillStyle(0x3355AA);
+    g.fillRect(33, 0, 9, 5);
+    g.fillStyle(0x4A6FCC);
+    g.fillRect(33, 0, 9, 2);
+    // Bumper shadow
+    g.fillStyle(0x333333);
+    g.fillRect(2, 32, 52, 3);
+    // Wheels
+    g.fillStyle(OL);
+    g.fillCircle(14, 35, 4.5); g.fillCircle(44, 35, 4.5);
+    g.fillStyle(0x1A1A1A);
+    g.fillCircle(14, 35, 3.5); g.fillCircle(44, 35, 3.5);
+    g.fillStyle(0x777777);
+    g.fillCircle(14, 35, 1.5); g.fillCircle(44, 35, 1.5);
+    // Headlight
+    g.fillStyle(0xFFEE88);
+    g.fillCircle(53, 27, 2);
+    g.generateTexture('hrtc-bus', 56, 40);
+    g.destroy();
+  }
+
   // ═══════════════════════════════════════════
   // TIER 3: COLLECTIBLES
   // ═══════════════════════════════════════════
@@ -823,6 +964,82 @@ export class AssetGenerator {
     g.fillCircle(13, 14, 1); g.fillCircle(15, 15, 1);
     g.fillCircle(14, 17, 1); g.fillCircle(12, 16, 1); g.fillCircle(16, 16, 1);
     g.generateTexture('dham-plate', 28, 24);
+    g.destroy();
+  }
+
+  private static generateChaiTumbler(scene: Phaser.Scene): void {
+    const g = this.gfx(scene);
+    // Steam wisps
+    g.lineStyle(1, 0xDDDDDD, 0.6);
+    g.beginPath(); g.moveTo(4, 6); g.lineTo(3, 3); g.lineTo(5, 0); g.strokePath();
+    g.beginPath(); g.moveTo(10, 6); g.lineTo(11, 3); g.lineTo(9, 0); g.strokePath();
+    // Kulhad — blocky taper, wide top narrow base (clay chai cup)
+    g.fillStyle(OL);
+    g.fillRect(1, 8, 12, 3);
+    g.fillRect(2, 11, 10, 4);
+    g.fillRect(3, 15, 8, 4);
+    g.fillRect(4, 19, 6, 3);
+    g.fillStyle(0xB86B3A);
+    g.fillRect(2, 9, 10, 2);
+    g.fillRect(3, 12, 8, 3);
+    g.fillRect(4, 16, 6, 3);
+    g.fillRect(5, 20, 4, 1);
+    g.fillStyle(0xCC8850);
+    g.fillRect(2, 9, 4, 2);
+    g.fillRect(3, 12, 3, 3);
+    // Chai surface (dark rim at the top of the cup interior)
+    g.fillStyle(0x4A2A12);
+    g.fillRect(3, 9, 8, 1);
+    g.generateTexture('chai-tumbler', 14, 22);
+    g.destroy();
+  }
+
+  private static generateSiddu(scene: Phaser.Scene): void {
+    const g = this.gfx(scene);
+    // Outline
+    g.fillStyle(OL);
+    g.fillEllipse(10, 9, 18, 12);
+    // Bread body
+    g.fillStyle(0xD9A868);
+    g.fillEllipse(10, 9, 16, 10);
+    g.fillStyle(0xE8C088);
+    g.fillEllipse(10, 7, 12, 6);
+    // Split-top crease (classic siddu look)
+    g.lineStyle(1, 0xB88848);
+    g.beginPath(); g.moveTo(5, 6); g.lineTo(15, 6); g.strokePath();
+    g.beginPath(); g.moveTo(6, 9); g.lineTo(14, 9); g.strokePath();
+    // Steam wisp
+    g.lineStyle(1, 0xDDDDDD, 0.5);
+    g.beginPath(); g.moveTo(10, 2); g.lineTo(9, -1); g.lineTo(11, -4); g.strokePath();
+    g.generateTexture('siddu', 20, 16);
+    g.destroy();
+  }
+
+  private static generateDiya(scene: Phaser.Scene): void {
+    const g = this.gfx(scene);
+    // Clay base outline + fill
+    g.fillStyle(OL);
+    g.fillEllipse(8, 14, 14, 7);
+    g.fillStyle(0xB86B3A);
+    g.fillEllipse(8, 14, 12, 5);
+    g.fillStyle(0xCC8850);
+    g.fillEllipse(6, 12, 6, 3);
+    // Oil well
+    g.fillStyle(0x8B4A22);
+    g.fillEllipse(8, 11, 8, 3);
+    g.fillStyle(0x5A2E12);
+    g.fillEllipse(8, 11, 5, 1.5);
+    // Wick
+    g.fillStyle(0x3A2A1A);
+    g.fillRect(7, 6, 2, 5);
+    // Flame — 3-layer
+    g.fillStyle(0xCC4400);
+    g.fillTriangle(5, 6, 8, -2, 11, 6);
+    g.fillStyle(0xFF8800);
+    g.fillTriangle(6, 6, 8, 0, 10, 6);
+    g.fillStyle(0xFFDD44);
+    g.fillTriangle(7, 6, 8, 2, 9, 6);
+    g.generateTexture('diya', 16, 18);
     g.destroy();
   }
 

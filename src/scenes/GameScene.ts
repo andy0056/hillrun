@@ -38,6 +38,20 @@ import {
   BUBBLE_POOLS,
   DAILY_CHALLENGE_REWARD,
   DEATH_CAPTIONS,
+  TOPI_RETURN_APPLES,
+  ChunkDef,
+  BUS_EVENT_SCORE_THRESHOLD,
+  BUS_EVENT_MIN,
+  BUS_EVENT_MAX,
+  BUS_HORN_LEAD_TIME,
+  BUS_SPEED_MULTIPLIER,
+  KADAK_CHAI_FLAG_KEY,
+  SIDDU_FLAG_KEY,
+  KADAK_CHAI_START_SPEED,
+  KADAK_CHAI_SHIELD_DURATION,
+  STREAK_MILESTONE_3_APPLES,
+  STREAK_TRAIL_FLAG_KEY,
+  STREAK_TRAIL_INTERVAL,
 } from '../config';
 import { Player } from '../objects/Player';
 import { Obstacle, ObstacleType } from '../objects/Obstacle';
@@ -54,6 +68,8 @@ import { CostumeManager } from '../utils/CostumeManager';
 import { isFirstRun, markPlayed } from './TutorialScene';
 import { Haptic } from '../utils/HapticManager';
 import { DailyChallengeTracker, isDailyChallengeCompleted } from '../utils/DailyChallenge';
+import { DroppedTopi, getDroppedTopi, saveDroppedTopi, clearDroppedTopi } from '../utils/TopiTracker';
+import { RoadDirector } from '../utils/RoadDirector';
 
 const OBSTACLE_TYPES: ObstacleType[] = ['pothole', 'monkey', 'cow', 'yak', 'landslide', 'temple-bell'];
 
@@ -98,7 +114,8 @@ export class GameScene extends Phaser.Scene {
   private lastScoreCelebration!: number;
 
   // Revive state
-  private hasRevived!: boolean;
+  private reviveCount!: number;
+  private reviveLimit!: number;
   private showingRevivePrompt!: boolean;
 
   // Swipe detection
@@ -114,7 +131,6 @@ export class GameScene extends Phaser.Scene {
   private isHealingActive!: boolean;
   private healingTimer!: number;
   private healingOverlay!: Phaser.GameObjects.Rectangle | null;
-  private preHealingSpeed!: number;
 
   // Death cause tracking
   private lastHitObstacleType!: ObstacleType | null;
@@ -146,6 +162,24 @@ export class GameScene extends Phaser.Scene {
   private lastBubbleText!: string;
   private passedObstacles!: Set<number>;
 
+  // Topi Vaapsi
+  private distanceTraveled!: number;
+  private pendingTopi!: DroppedTopi | null;
+  private topiSpawnedThisRun!: boolean;
+  private cairnMarker!: Phaser.Physics.Arcade.Sprite | null;
+  private bestDistanceCairnSpawned!: boolean;
+  private newBestFiredLive!: boolean;
+
+  // Pahadi Road Director
+  private roadDirector!: RoadDirector;
+
+  // Horn Please: HRTC Express
+  private busEventTimer!: Phaser.Time.TimerEvent | null;
+
+  // Dev Sabha — 14-day streak reward: a lightweight periodic sparkle trail
+  private trailBuffActive!: boolean;
+  private trailBuffTimer!: number;
+
   constructor() {
     super({ key: 'GameScene' });
   }
@@ -163,7 +197,8 @@ export class GameScene extends Phaser.Scene {
     this.shieldOverlay = null;
     this.currentZone = 0;
     this.lastScoreCelebration = 0;
-    this.hasRevived = false;
+    this.reviveCount = 0;
+    this.reviveLimit = 1;
     this.showingRevivePrompt = false;
     this.pointerStartY = 0;
     this.pointerStartTime = 0;
@@ -182,6 +217,19 @@ export class GameScene extends Phaser.Scene {
     this.killerObstacle = null;
     this.challengeJustCompleted = false;
 
+    // Topi Vaapsi
+    this.distanceTraveled = 0;
+    this.pendingTopi = getDroppedTopi();
+    this.topiSpawnedThisRun = false;
+    this.cairnMarker = null;
+    this.bestDistanceCairnSpawned = false;
+    this.newBestFiredLive = false;
+
+    this.roadDirector = new RoadDirector();
+    this.busEventTimer = null;
+    this.trailBuffActive = false;
+    this.trailBuffTimer = 0;
+
     // Daily challenge tracker
     this.challengeTracker = new DailyChallengeTracker();
 
@@ -194,7 +242,6 @@ export class GameScene extends Phaser.Scene {
     this.isHealingActive = false;
     this.healingTimer = 0;
     this.healingOverlay = null;
-    this.preHealingSpeed = 0;
 
     ScoreManager.resetScore();
 
@@ -231,15 +278,26 @@ export class GameScene extends Phaser.Scene {
     this.physics.add.overlap(this.player, this.collectibles, this.handleCollectibleCollect, undefined, this);
     this.physics.add.overlap(this.player, this.powerups, this.handlePowerUpCollect, undefined, this);
 
-    // Input — jump on tap (immediate), slide on swipe-down
+    // Input — decide jump vs slide on release: tap = jump, swipe-down = slide.
+    // (Jumping on pointerdown would make the player airborne before pointerup
+    // could ever detect a swipe, so the decision has to wait for release.)
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       if (this.isGameOver || this.showingRevivePrompt) return;
       this.pointerStartY = pointer.y;
       this.pointerStartTime = Date.now();
-      this.player.jump(); // Jump immediately on touch
-      this.player.squashJump();
-      Haptic.light(15);
-      // Dismiss jump hint on first jump
+    });
+    this.input.on('pointerup', (pointer: Phaser.Input.Pointer) => {
+      if (this.isGameOver || this.showingRevivePrompt) return;
+      const dy = pointer.y - this.pointerStartY;
+      const dt = Date.now() - this.pointerStartTime;
+      if (dy > 40 && dt < 300) {
+        this.player.slide();
+      } else {
+        this.player.jump();
+        this.player.squashJump();
+        Haptic.light(15);
+      }
+      // Dismiss jump hint on first interaction
       if (!this.hasJumped) {
         this.hasJumped = true;
         if (this.hintText) {
@@ -250,15 +308,6 @@ export class GameScene extends Phaser.Scene {
             onComplete: () => { this.hintText?.destroy(); this.hintText = null; },
           });
         }
-      }
-    });
-    this.input.on('pointerup', (pointer: Phaser.Input.Pointer) => {
-      if (this.isGameOver || this.showingRevivePrompt) return;
-      const dy = pointer.y - this.pointerStartY;
-      const dt = Date.now() - this.pointerStartTime;
-      if (dy > 40 && dt < 300) {
-        // Swipe down → slide (only triggers if on ground)
-        this.player.slide();
       }
     });
     this.input.keyboard?.on('keydown-SPACE', () => {
@@ -348,6 +397,24 @@ export class GameScene extends Phaser.Scene {
       this.challengeHud = this.add.text(0, 0, '').setAlpha(0);
     }
 
+    // Consume Chai Stall buffs, purchased ahead of a run — one-shot, cleared on use
+    if (localStorage.getItem(KADAK_CHAI_FLAG_KEY) === '1') {
+      localStorage.removeItem(KADAK_CHAI_FLAG_KEY);
+      this.currentSpeed = KADAK_CHAI_START_SPEED;
+      this.isShielded = true;
+      this.shieldTimer = KADAK_CHAI_SHIELD_DURATION;
+      this.shieldOverlay = this.add.rectangle(this.player.x, this.player.y, 36, 52, 0x66CCFF, 0.25).setDepth(4);
+      this.shieldText.setText('☕ KADAK CHAI').setAlpha(1);
+    }
+    if (localStorage.getItem(SIDDU_FLAG_KEY) === '1') {
+      localStorage.removeItem(SIDDU_FLAG_KEY);
+      this.reviveLimit = 2;
+    }
+    if (localStorage.getItem(STREAK_TRAIL_FLAG_KEY) === '1') {
+      localStorage.removeItem(STREAK_TRAIL_FLAG_KEY);
+      this.trailBuffActive = true;
+    }
+
     // Spawn timers — first run gets a delayed start + early collectibles
     if (this.isFirstRun) {
       // Welcome gift: 10 free apples
@@ -400,6 +467,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.schedulePowerUp();
+    this.scheduleBusEvent();
 
     // Start background music
     SoundGenerator.startMusic();
@@ -440,6 +508,12 @@ export class GameScene extends Phaser.Scene {
 
   update(_time: number, delta: number): void {
     if (this.isGameOver) return;
+
+    // Road Director's pressure/breather clock — frozen while the revive
+    // prompt has physics paused, same as everything else gameplay-timed.
+    if (!this.showingRevivePrompt) {
+      this.roadDirector.update(delta);
+    }
 
     // Speed ramp (respect healing slow-mo)
     const effectiveSpeedMult = this.isHealingActive ? HEALING_SPEED_MULT : (this.isSprintActive ? 2 : 1);
@@ -487,9 +561,47 @@ export class GameScene extends Phaser.Scene {
     // Kullu border scroll (subtle, slower)
     this.kulluBorder.tilePositionX += effectiveSpeed * 0.2 * (delta / 1000);
 
-    // Distance score
-    ScoreManager.addScore(delta / 100);
+    // Distance score — scales with current speed so running faster is
+    // rewarded, not just a flat time-based trickle (see config.ts INITIAL_SPEED)
+    ScoreManager.addScore((delta / 100) * (this.currentSpeed / INITIAL_SPEED));
     this.scoreText.setText(`Score: ${ScoreManager.getScore()}`);
+
+    // Distance traveled — drives Topi Vaapsi's drop/reclaim and the best-distance cairn
+    this.distanceTraveled += effectiveSpeed * (delta / 1000);
+
+    // Topi Vaapsi: spawn the topi dropped at the last death once we reach that distance
+    if (this.pendingTopi && !this.topiSpawnedThisRun && this.distanceTraveled >= this.pendingTopi.distance) {
+      this.topiSpawnedThisRun = true;
+      const topi = new Collectible(this, GAME_WIDTH + 30, 'topi');
+      this.collectibles.add(topi);
+      (topi.body as Phaser.Physics.Arcade.Body).setAllowGravity(false);
+      topi.setSpeed(effectiveSpeed);
+    }
+
+    // Best-distance cairn: marks where the current best score was reached, so
+    // NEW BEST can fire live mid-run when the player physically passes it
+    const bestDistance = ScoreManager.getBestDistance();
+    if (bestDistance > 0 && !this.bestDistanceCairnSpawned && this.distanceTraveled >= bestDistance) {
+      this.bestDistanceCairnSpawned = true;
+      this.cairnMarker = this.physics.add.sprite(GAME_WIDTH + 30, GROUND_Y - 28, 'cairn');
+      this.cairnMarker.setDisplaySize(20, 28).setDepth(3);
+      (this.cairnMarker.body as Phaser.Physics.Arcade.Body).setAllowGravity(false);
+    }
+
+    // Cairn marker: scroll with the world, fire NEW BEST live once passed, then clean up
+    if (this.cairnMarker) {
+      (this.cairnMarker.body as Phaser.Physics.Arcade.Body).setVelocityX(-effectiveSpeed);
+      if (!this.newBestFiredLive && this.cairnMarker.x < this.player.x) {
+        this.newBestFiredLive = true;
+        this.effects.showMilestoneText('\u{1F3C6} NEW BEST! \u{1F3C6}');
+        SoundGenerator.playCelebration();
+        Haptic.pattern([50, 30, 100]);
+      }
+      if (this.cairnMarker.x < -60) {
+        this.cairnMarker.destroy();
+        this.cairnMarker = null;
+      }
+    }
 
     // Zone system
     const score = ScoreManager.getScore();
@@ -508,12 +620,6 @@ export class GameScene extends Phaser.Scene {
 
       // Cinematic zone transition effects
       this.cameras.main.flash(200, 255, 255, 255, false); // white flash
-      // Camera zoom pulse
-      this.cameras.main.zoomTo(1.02, 300, 'Sine.easeOut', false, (_cam: any, progress: number) => {
-        if (progress >= 1) {
-          this.cameras.main.zoomTo(1, 400, 'Sine.easeIn');
-        }
-      });
       // Zone color grading
       if (this.colorMatrixFX) {
         this.colorMatrixFX.reset();
@@ -639,6 +745,15 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
+    // Dev Sabha 14-day trail buff — lightweight periodic sparkle, reusing the existing one-shot emitter
+    if (this.trailBuffActive) {
+      this.trailBuffTimer += delta;
+      if (this.trailBuffTimer >= STREAK_TRAIL_INTERVAL) {
+        this.trailBuffTimer = 0;
+        this.effects.emitCollectSparkle(this.player.x, this.player.y);
+      }
+    }
+
     // Lightning overlay follows player
     if (this.lightningCharges > 0 && this.lightningOverlay) {
       this.lightningOverlay.setPosition(this.player.x, this.player.y);
@@ -651,9 +766,8 @@ export class GameScene extends Phaser.Scene {
       const obs = obj as Obstacle;
       obs.setSpeed(effectiveSpeed);
       // Near-miss detection: obstacle just passed player
-      const obsId = obs.x * 1000 + obs.y; // rough unique id
-      if (obs.x < this.player.x - 10 && !this.passedObstacles.has(obsId)) {
-        this.passedObstacles.add(obsId);
+      if (obs.x < this.player.x - 10 && !this.passedObstacles.has(obs.id)) {
+        this.passedObstacles.add(obs.id);
         // Track obstacle passed for daily challenge
         this.challengeTracker.trackObstaclePassed();
         this.updateChallengeHud();
@@ -672,7 +786,7 @@ export class GameScene extends Phaser.Scene {
         }
       }
       if (obs.x < -70) {
-        this.passedObstacles.delete(obsId);
+        this.passedObstacles.delete(obs.id);
         obs.destroy();
       }
     });
@@ -696,7 +810,16 @@ export class GameScene extends Phaser.Scene {
     const delay = Math.max(rawDelay, MIN_SPAWN_INTERVAL);
     this.obstacleTimer = this.time.delayedCall(delay, () => {
       if (!this.isGameOver) {
-        this.spawnObstacle();
+        // Breather phases stay obstacle-free — skip this spawn, but keep the
+        // timer running so pressure resumes promptly once it ends.
+        if (!this.roadDirector.isBreather) {
+          const chunk = this.roadDirector.pickChunk();
+          if (chunk) {
+            this.spawnChunk(chunk);
+          } else {
+            this.spawnObstacle();
+          }
+        }
         this.scheduleObstacle();
       }
     });
@@ -719,6 +842,34 @@ export class GameScene extends Phaser.Scene {
         this.spawnPowerUp();
         this.schedulePowerUp();
       }
+    });
+  }
+
+  /** Horn Please: HRTC Express — a rare, independently-timed bus event.
+   * Deliberately NOT gated by getMinGap() or chunk tiers; it can appear
+   * "on top of" whatever the Road Director is doing. */
+  private scheduleBusEvent(): void {
+    const delay = Phaser.Math.Between(BUS_EVENT_MIN, BUS_EVENT_MAX);
+    this.busEventTimer = this.time.delayedCall(delay, () => {
+      if (!this.isGameOver) {
+        if (ScoreManager.getScore() >= BUS_EVENT_SCORE_THRESHOLD) {
+          this.triggerBusEvent();
+        }
+        this.scheduleBusEvent();
+      }
+    });
+  }
+
+  private triggerBusEvent(): void {
+    SoundGenerator.playBusHorn();
+    this.time.delayedCall(BUS_HORN_LEAD_TIME, () => {
+      if (this.isGameOver) return;
+      const spawnX = GAME_WIDTH + 50;
+      const bus = new Obstacle(this, spawnX, 'hrtc-bus');
+      bus.speedMultiplier = BUS_SPEED_MULTIPLIER;
+      this.obstacles.add(bus);
+      (bus.body as Phaser.Physics.Arcade.Body).setAllowGravity(false);
+      bus.setSpeed(this.currentSpeed);
     });
   }
 
@@ -748,6 +899,32 @@ export class GameScene extends Phaser.Scene {
     this.obstacles.add(obstacle);
     (obstacle.body as Phaser.Physics.Arcade.Body).setAllowGravity(false);
     obstacle.setSpeed(this.currentSpeed);
+  }
+
+  /** Bursts a hand-authored multi-obstacle pattern in one go — chunk members bypass
+   * getMinGap() between each other (that check is what makes tight patterns
+   * impossible otherwise), but the whole chunk still respects the normal gap
+   * from whatever was spawned before it. */
+  private spawnChunk(chunk: ChunkDef): void {
+    const spawnX = GAME_WIDTH + 50;
+
+    const children = this.obstacles.getChildren() as Obstacle[];
+    if (children.length > 0) {
+      const rightmost = children.reduce((max, o) => o.x > max.x ? o : max, children[0]);
+      const gap = spawnX - rightmost.x;
+      if (gap < this.getMinGap()) return;
+    }
+
+    for (const item of chunk.obstacles) {
+      // Time-based gap converted to pixels at the CURRENT speed, so the
+      // pattern's reaction window stays constant in seconds as speed ramps.
+      const dxPx = item.dt * this.currentSpeed;
+      const obstacle = new Obstacle(this, spawnX + dxPx, item.type);
+      this.obstacles.add(obstacle);
+      (obstacle.body as Phaser.Physics.Arcade.Body).setAllowGravity(false);
+      obstacle.setSpeed(this.currentSpeed);
+    }
+    this.obstaclesSpawned += chunk.obstacles.length;
   }
 
   private spawnCollectible(): void {
@@ -847,7 +1024,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     // Revive check
-    if (!this.hasRevived && ScoreManager.getApples() >= REVIVE_COST) {
+    if (this.reviveCount < this.reviveLimit && ScoreManager.getApples() >= REVIVE_COST) {
       this.showRevivePrompt();
       return;
     }
@@ -929,7 +1106,7 @@ export class GameScene extends Phaser.Scene {
 
   private executeRevive(): void {
     ScoreManager.spendApples(REVIVE_COST);
-    this.hasRevived = true;
+    this.reviveCount++;
     this.showingRevivePrompt = false;
     this.appleText.setText(`🍎 ${ScoreManager.getApples()}`);
 
@@ -989,6 +1166,7 @@ export class GameScene extends Phaser.Scene {
     this.obstacleTimer?.destroy();
     this.collectibleTimer?.destroy();
     this.powerupTimer?.destroy();
+    this.busEventTimer?.destroy();
 
     // Player death animation
     this.player.die();
@@ -1008,6 +1186,10 @@ export class GameScene extends Phaser.Scene {
 
     // T+50ms: Camera begins slow zoom toward player
     const deathCause = this.lastHitObstacleType || 'pothole';
+
+    // Topi Vaapsi — drop a topi at this death's distance; always replaces any earlier drop
+    saveDroppedTopi(this.distanceTraveled, deathCause);
+
     this.cameras.main.zoomTo(1.4, 600, 'Sine.easeInOut');
     // Scroll camera to center on player
     this.cameras.main.pan(this.player.x, this.player.y, 600, 'Sine.easeInOut');
@@ -1041,14 +1223,37 @@ export class GameScene extends Phaser.Scene {
     });
 
     // Save best score & update badge stats
-    ScoreManager.saveBestScore();
+    ScoreManager.saveBestScore(this.distanceTraveled);
     BadgeManager.updateStat('bestScore', ScoreManager.getScore());
 
     // Check badges
     const { newBadges } = BadgeManager.checkAndUnlock();
 
     // Finalize daily challenge
-    const challengeCompleted = this.challengeTracker.finalizeRun();
+    const challengeResult = this.challengeTracker.finalizeRun();
+    const challengeCompleted = challengeResult.completed;
+
+    // End-of-run-only completions (endApples/noShield) never passed through
+    // updateChallengeHud()'s mid-run reward path — award it here instead, guarded
+    // so a mid-run completion (already rewarded) never pays out twice.
+    if (challengeCompleted && !this.challengeJustCompleted) {
+      ScoreManager.addApples(DAILY_CHALLENGE_REWARD);
+      this.appleText.setText(`\u{1F34E} ${ScoreManager.getApples()}`);
+    }
+
+    // Streak milestones
+    if (challengeResult.milestoneHit === 3) {
+      ScoreManager.saveWalletApples(ScoreManager.getWalletApples() + STREAK_MILESTONE_3_APPLES);
+    } else if (challengeResult.milestoneHit === 7) {
+      localStorage.setItem(SIDDU_FLAG_KEY, '1'); // reuse the extra-revive mechanism as the 7-day reward
+    } else if (challengeResult.milestoneHit === 14) {
+      localStorage.setItem(STREAK_TRAIL_FLAG_KEY, '1');
+    }
+
+    // Dev Sabha: all 12 devta mohras collected
+    if (challengeResult.allMohrasJustCollected) {
+      this.effects.showRathParade();
+    }
 
     // Cleanup effects
     if (this.comboGlow) {
@@ -1127,6 +1332,22 @@ export class GameScene extends Phaser.Scene {
         SoundGenerator.playVocalTriumph();
       });
       BadgeManager.updateStat('caughtGoldenMonal', true);
+      return;
+    }
+
+    // Topi Vaapsi — reclaim: apples only, no score multiplier
+    if (collectibleType === 'topi') {
+      ScoreManager.addApples(TOPI_RETURN_APPLES);
+      this.appleText.setText(`\u{1F34E} ${ScoreManager.getApples()}`);
+      this.comboCount++;
+      this.comboTimer = COMBO_TIMEOUT;
+      SoundGenerator.playCoin(1);
+      Haptic.medium(40);
+      this.effects.emitCollectSparkle(cx, cy);
+      this.effects.showFloatingScore(cx, cy, TOPI_RETURN_APPLES);
+      this.showBubble(this.player.x + 20, this.player.y - 65, BUBBLE_POOLS.topiReturn, '#FFD700');
+      clearDroppedTopi();
+      this.pendingTopi = null;
       return;
     }
 
@@ -1323,7 +1544,6 @@ export class GameScene extends Phaser.Scene {
   private activateHealing(): void {
     this.isHealingActive = true;
     this.healingTimer = HEALING_DURATION;
-    this.preHealingSpeed = this.currentSpeed;
     this.healingOverlay = this.add.rectangle(
       this.player.x, this.player.y,
       36, 52, 0x3498DB, 0.25

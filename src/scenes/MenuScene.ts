@@ -213,9 +213,15 @@ export class MenuScene extends Phaser.Scene {
     const streak = getDailyStreak();
     const dailyY = challenge !== null ? 440 : 420;
 
-    // Amber/gold background card
-    this.add.rectangle(GAME_WIDTH / 2, dailyY, GAME_WIDTH - 40, 48, 0x8B6914, 0.15);
+    // Amber/gold background card — tappable, opens the Dev Sabha shrine
+    const dailyCard = this.add.rectangle(GAME_WIDTH / 2, dailyY, GAME_WIDTH - 40, 48, 0x8B6914, 0.15)
+      .setInteractive({ useHandCursor: true });
     this.add.rectangle(GAME_WIDTH / 2, dailyY, GAME_WIDTH - 40, 48, 0xFFD700, 0).setStrokeStyle(1, 0xFFD700, 0.4);
+    dailyCard.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      pointer.event.stopPropagation();
+      SoundGenerator.playClick();
+      this.scene.start('DevSabhaScene');
+    });
 
     // Devta icon + name
     this.add.text(GAME_WIDTH / 2, dailyY - 12, `${daily.icon} ${daily.devta}'s Challenge`, {
@@ -245,6 +251,14 @@ export class MenuScene extends Phaser.Scene {
         resolution: TEXT_RESOLUTION,
       }).setOrigin(0.5);
     }
+
+    // Shrine hint
+    this.add.text(GAME_WIDTH / 2, dailyY + 22, '\u{1F6D5} tap for Dev Sabha shrine', {
+      fontSize: '8px',
+      fontFamily: 'Arial',
+      color: '#AA8833',
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(0.5);
 
     // ─── How to Play section ───
     const howY = (challenge !== null ? 450 : 440) + 55;
@@ -287,7 +301,7 @@ export class MenuScene extends Phaser.Scene {
     const bottomRowY = howY + 100;
 
     if (badges.length > 0) {
-      this.add.text(GAME_WIDTH / 2 - 50, bottomRowY, `\u{1F396} Badges: ${badges.length}/${BadgeManager.getTotalBadges()}`, {
+      this.add.text(GAME_WIDTH / 2 - 80, bottomRowY, `\u{1F396} ${badges.length}/${BadgeManager.getTotalBadges()}`, {
         fontSize: '10px',
         fontFamily: 'Arial',
         color: '#888888',
@@ -296,7 +310,7 @@ export class MenuScene extends Phaser.Scene {
     }
 
     // Tutorial button (small, always visible)
-    const tutBtn = this.add.text(GAME_WIDTH / 2 + (badges.length > 0 ? 60 : 0), bottomRowY, '\u{1F4D6} Tutorial', {
+    const tutBtn = this.add.text(GAME_WIDTH / 2, bottomRowY, '\u{1F4D6} Tutorial', {
       fontSize: '10px',
       fontFamily: 'Arial',
       color: '#2B5EA7',
@@ -306,6 +320,19 @@ export class MenuScene extends Phaser.Scene {
       pointer.event.stopPropagation();
       SoundGenerator.playClick();
       this.scene.start('TutorialScene');
+    });
+
+    // Chai Stall button
+    const chaiBtn = this.add.text(GAME_WIDTH / 2 + 80, bottomRowY, '☕ Chai Stall', {
+      fontSize: '10px',
+      fontFamily: 'Arial',
+      color: '#8B4513',
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+    chaiBtn.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      pointer.event.stopPropagation();
+      SoundGenerator.playClick();
+      this.scene.start('ChaiStallScene');
     });
 
     // Kullu border — bottom edge
