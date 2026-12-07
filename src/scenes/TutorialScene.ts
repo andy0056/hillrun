@@ -267,8 +267,13 @@ export class TutorialScene extends Phaser.Scene {
     if (this.step === 1) {
       // Slide animation
       this.stepComplete = true;
+      // The runner animations are registered by GameScene's Player, which a
+      // first-time player hasn't reached yet — fall back to the crouched frame
+      // itself so the slide is actually shown.
       if (this.anims.exists('slide')) {
         this.player.play('slide');
+      } else {
+        this.player.setTexture('runner-slide');
       }
       this.tweens.add({
         targets: this.player,
@@ -276,7 +281,11 @@ export class TutorialScene extends Phaser.Scene {
         duration: 400,
         onComplete: () => {
           this.player.y = GROUND_Y - 24;
-          if (this.anims.exists('run')) this.player.play('run');
+          if (this.anims.exists('run')) {
+            this.player.play('run');
+          } else {
+            this.player.setTexture('runner-run-1');
+          }
           this.showStepSuccess();
         },
       });

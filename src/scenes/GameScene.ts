@@ -161,6 +161,7 @@ export class GameScene extends Phaser.Scene {
   private lastNearMissTime!: number;
   private lastBubbleText!: string;
   private passedObstacles!: Set<number>;
+  private bellsSlidUnder!: Set<number>;
 
   // Topi Vaapsi
   private distanceTraveled!: number;
@@ -214,6 +215,7 @@ export class GameScene extends Phaser.Scene {
     this.lastNearMissTime = 0;
     this.lastBubbleText = '';
     this.passedObstacles = new Set();
+    this.bellsSlidUnder = new Set();
     this.killerObstacle = null;
     this.challengeJustCompleted = false;
 
@@ -765,6 +767,24 @@ export class GameScene extends Phaser.Scene {
     this.obstacles.getChildren().forEach((obj) => {
       const obs = obj as Obstacle;
       obs.setSpeed(effectiveSpeed);
+      // "Slide under a bell" credit for the daily challenge. Latch while the player
+      // is sliding with the bell's hitbox over theirs, pay out once that hitbox has
+      // fully cleared them. A single-instant isSliding check misses slides that end
+      // just as the bell clears; and a player who stands up while still under the
+      // bell is hit (and the bell destroyed or the run ended) before it can clear,
+      // so a latched bell that clears really was slid under.
+      if (obs.obstacleType === 'temple-bell' && !this.showingRevivePrompt) {
+        const pb = this.player.body as Phaser.Physics.Arcade.Body;
+        const ob = obs.body as Phaser.Physics.Arcade.Body;
+        if (ob.right <= pb.left) {
+          if (this.bellsSlidUnder.delete(obs.id)) {
+            this.challengeTracker.trackSlide();
+            this.updateChallengeHud();
+          }
+        } else if (this.player.isSliding && ob.left < pb.right) {
+          this.bellsSlidUnder.add(obs.id);
+        }
+      }
       // Near-miss detection: obstacle just passed player
       if (obs.x < this.player.x - 10 && !this.passedObstacles.has(obs.id)) {
         this.passedObstacles.add(obs.id);
@@ -787,6 +807,7 @@ export class GameScene extends Phaser.Scene {
       }
       if (obs.x < -70) {
         this.passedObstacles.delete(obs.id);
+        this.bellsSlidUnder.delete(obs.id);
         obs.destroy();
       }
     });

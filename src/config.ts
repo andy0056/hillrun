@@ -11,11 +11,19 @@ export const GRAVITY = 800;
 export const JUMP_VELOCITY = -400;
 
 // Elevated obstacles hang at GROUND_Y minus this — low enough that a standing
-// player's body overlaps it (forces a slide) but a sliding player clears it.
-// (Verified empirically against actual Arcade body offsets, not display coords —
-// the 2x-scaled texture's auto-centered body sits well above the sprite's nominal
-// center, so this value looks aggressive on paper but is correct in practice.)
-export const TEMPLE_BELL_Y_OFFSET = 13;
+// player's body overlaps it, high enough that a sliding player clears it.
+// Measured in the running game AFTER a physics step (bodies are rescaled to the
+// sprite's 0.5 display scale on their first step, so a freshly-constructed body
+// reads twice its real size): standing body top = 478, sliding body top = 489,
+// bell body = [sprite.y - 5.4, sprite.y + 5.4], so its bottom is at 483.4.
+// At rest, offsets 18-26 satisfy both conditions. The player's squash tweens also
+// rescale the body: a standing top can drop to 482.4 during the landing squash and
+// a sliding top can rise to 486.8 if the player taps mid-slide. That narrows the
+// always-correct range to 19-22. 22 keeps the most room for a slide (5.6px at rest,
+// 3.4px worst case) while a standing player is still always hit (5.4px at rest,
+// 1.0px worst case) — raising it further lets a just-landed player walk under.
+// The earlier value of 13 put the bell's bottom at 492.4, inside the slide body.
+export const TEMPLE_BELL_Y_OFFSET = 22;
 
 // Speed
 export const INITIAL_SPEED = 200;
