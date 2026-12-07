@@ -1276,6 +1276,13 @@ export class GameScene extends Phaser.Scene {
       this.effects.showRathParade();
     }
 
+    // Bank this run's apples now rather than when the next run starts, so they are
+    // in the wallet when the player opens the Chai Stall and are not lost if the
+    // tab is closed on the Game Over screen. Challenge progress is read first:
+    // the "finish with N apples" challenge reports the run's apple count.
+    const challengeProgress = this.challengeTracker.getProgress();
+    ScoreManager.bankApples();
+
     // Cleanup effects
     if (this.comboGlow) {
       this.comboGlow.destroy();
@@ -1304,7 +1311,7 @@ export class GameScene extends Phaser.Scene {
           newBadges: newBadges.map(b => ({ name: b.name, icon: b.icon })),
           deathCause: deathCause,
           challengeComplete: challengeCompleted,
-          challengeProgress: this.challengeTracker.getProgress(),
+          challengeProgress,
           challengeInfo: this.challengeTracker.challengeInfo,
         });
       });

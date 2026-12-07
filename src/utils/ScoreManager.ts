@@ -14,11 +14,19 @@ export const ScoreManager = {
     currentScore += points;
   },
 
-  /** Banks this run's apples into the persistent wallet, then clears run-local state */
-  resetScore(): void {
-    this.saveWalletApples(this.getWalletApples() + appleCount);
-    currentScore = 0;
+  /** Moves this run's apples into the persistent wallet and zeroes the run count.
+   *  Safe to call more than once — a second call has nothing left to move. */
+  bankApples(): void {
+    if (appleCount > 0) {
+      this.saveWalletApples(this.getWalletApples() + appleCount);
+    }
     appleCount = 0;
+  },
+
+  /** Clears run-local state for a new run (banking anything a finished run left behind) */
+  resetScore(): void {
+    this.bankApples();
+    currentScore = 0;
   },
 
   // Chai Stall — persistent apple wallet (survives across runs, unlike the in-run apple count above)
