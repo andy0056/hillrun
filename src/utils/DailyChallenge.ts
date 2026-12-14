@@ -1,5 +1,6 @@
 import { COMBO_MAX_MULTIPLIER, MAX_SPEED } from '../config';
 import { ScoreManager } from './ScoreManager';
+import { storage } from './SafeStorage';
 
 // ─── Challenge Definitions ───
 
@@ -15,17 +16,17 @@ export interface ChallengeDefinition {
 
 const CHALLENGES: ChallengeDefinition[] = [
   { id: 0, devta: 'Hadimba Devi', title: 'Run without shields', description: 'Score 500 without shawl', icon: '\u{1F9E3}', target: 500, checkType: 'noShield' },
-  { id: 1, devta: 'Bijli Mahadev', title: 'Lightning reflexes', description: '3 near-miss dodges', icon: '\u26A1', target: 3, checkType: 'nearMiss' },
-  { id: 2, devta: 'Beas Kund', title: 'River collector', description: 'Collect 15 apples', icon: '\u{1F34E}', target: 15, checkType: 'apples' },
-  { id: 3, devta: 'Ragunath Ji', title: 'Combo master', description: 'Hit a 5x combo', icon: '\u{1F525}', target: COMBO_MAX_MULTIPLIER, checkType: 'combo' },
-  { id: 4, devta: 'Manu Rishi', title: 'Feather hunter', description: 'Collect 5 feathers', icon: '\u{1FAB6}', target: 5, checkType: 'feathers' },
+  { id: 1, devta: 'Bijli Mahadev', title: 'Close calls', description: '3 near-miss dodges', icon: '\u26A1', target: 3, checkType: 'nearMiss' },
+  { id: 2, devta: 'Vyas Rishi', title: 'Orchard harvest', description: 'Collect 15 apples', icon: '\u{1F34E}', target: 15, checkType: 'apples' },
+  { id: 3, devta: 'Raghunath Ji', title: 'Combo master', description: 'Hit a 5x combo', icon: '\u{1F525}', target: COMBO_MAX_MULTIPLIER, checkType: 'combo' },
+  { id: 4, devta: 'Manu Rishi', title: 'Feather finder', description: 'Collect 5 feathers', icon: '\u{1FAB6}', target: 5, checkType: 'feathers' },
   { id: 5, devta: 'Jamlu Devta', title: 'Spiti bound', description: 'Reach Spiti Valley', icon: '\u{1F319}', target: 2, checkType: 'zone' },
-  { id: 6, devta: 'Sheshnag', title: 'Slide king', description: 'Slide under 5 bells', icon: '\u{1F514}', target: 5, checkType: 'slides' },
-  { id: 7, devta: 'Parashar Rishi', title: 'Speed demon', description: 'Reach max speed', icon: '\u{1F3CE}\uFE0F', target: MAX_SPEED, checkType: 'speed' },
+  { id: 6, devta: 'Sheshnag', title: 'Under the bells', description: 'Slide under 5 bells', icon: '\u{1F514}', target: 5, checkType: 'slides' },
+  { id: 7, devta: 'Parashar Rishi', title: 'Full speed', description: 'Reach max speed', icon: '\u23F1\uFE0F', target: MAX_SPEED, checkType: 'speed' },
   { id: 8, devta: 'Bhima Kali', title: 'Dham feast', description: 'Collect 3 dham plates', icon: '\u{1F37D}\uFE0F', target: 3, checkType: 'dham' },
   { id: 9, devta: 'Shiva', title: 'Survivor', description: 'Revive & score 1000+', icon: '\u{1F64F}', target: 1000, checkType: 'reviveAndScore' },
-  { id: 10, devta: 'Renuka Ji', title: 'Apple hoarder', description: 'Finish with 30+ apples', icon: '\u{1F34E}', target: 30, checkType: 'endApples' },
-  { id: 11, devta: 'Indrunag', title: 'Untouchable', description: 'Pass 20 obstacles unhit', icon: '\u{1F6E1}\uFE0F', target: 20, checkType: 'obstaclesPassed' },
+  { id: 10, devta: 'Renuka Ji', title: 'Full basket', description: 'Finish with 30+ apples', icon: '\u{1F34E}', target: 30, checkType: 'endApples' },
+  { id: 11, devta: 'Indrunag', title: 'Clean run', description: 'Pass 20 obstacles unhit', icon: '\u{1F6E1}\uFE0F', target: 20, checkType: 'obstaclesPassed' },
 ];
 
 const COMPLETED_KEY = 'hillrun-daily-completed';
@@ -38,11 +39,49 @@ export type StreakMilestone = 3 | 7 | 14;
 
 // ─── Daily Selection (deterministic from date) ───
 
+// Every player shares one "today": the calendar date in Indian Standard Time
+// (UTC+5:30, no daylight saving), whatever zone the device clock is set to.
+const MS_PER_DAY = 86400000;
+const IST_OFFSET_MS = 5.5 * 3600000;
+
+// 31 Dec 2025. Counted from here, the day count equals the day-of-year all through
+// 2026, so the rotation is the one IST players already had under the old
+// day-of-year formula. Unlike that formula it does not restart on 1 January
+// (which used to jump from index 5 on 31 Dec to index 1 on 1 Jan).
+const ROTATION_EPOCH_DAY = Date.UTC(2025, 11, 31) / MS_PER_DAY;
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** Whole days since 1 Jan 1970 on the IST calendar */
+function getIstDay(): number {
+  return Math.floor((Date.now() + IST_OFFSET_MS) / MS_PER_DAY);
+}
+
+function dayIndexFor(istDay: number): number {
+  const n = CHALLENGES.length;
+  return (((istDay - ROTATION_EPOCH_DAY) % n) + n) % n;
+}
+
+// Stored dates keep the Date.toDateString() shape ("Tue Dec 08 2026") that earlier
+// builds wrote from the device clock, so a completion or streak saved before this
+// change still matches on a phone set to IST. Only the calendar behind it changed.
+function dayKey(istDay: number): string {
+  const d = new Date(istDay * MS_PER_DAY);
+  const date = String(d.getUTCDate()).padStart(2, '0');
+  return `${WEEKDAYS[d.getUTCDay()]} ${MONTHS[d.getUTCMonth()]} ${date} ${d.getUTCFullYear()}`;
+}
+
+function parseDayKey(key: string | null): number | null {
+  const m = key ? /^[A-Za-z]{3} ([A-Za-z]{3}) (\d{1,2}) (\d{4})$/.exec(key) : null;
+  if (!m) return null;
+  const month = MONTHS.indexOf(m[1]);
+  if (month < 0) return null;
+  return Date.UTC(Number(m[3]), month, Number(m[2])) / MS_PER_DAY;
+}
+
 function getDayIndex(): number {
-  const now = new Date();
-  const start = new Date(now.getFullYear(), 0, 0);
-  const dayOfYear = Math.floor(((now as any) - (start as any)) / 86400000);
-  return dayOfYear % CHALLENGES.length;
+  return dayIndexFor(getIstDay());
 }
 
 export function getDailyChallenge(): ChallengeDefinition {
@@ -57,35 +96,45 @@ export function getTomorrowChallenge(): ChallengeDefinition {
   return CHALLENGES[(getDayIndex() + 1) % CHALLENGES.length];
 }
 
-/** Hours/minutes until tomorrow's devta challenge unlocks (local midnight) */
+/** Hours/minutes until tomorrow's devta challenge unlocks (midnight IST) */
 export function getTimeUntilNextChallenge(): { hours: number; minutes: number } {
-  const now = new Date();
-  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0);
-  const ms = midnight.getTime() - now.getTime();
+  const ms = MS_PER_DAY - ((Date.now() + IST_OFFSET_MS) % MS_PER_DAY);
   return { hours: Math.floor(ms / 3600000), minutes: Math.floor((ms % 3600000) / 60000) };
 }
 
 export function isDailyChallengeCompleted(): boolean {
-  return localStorage.getItem(COMPLETED_KEY) === new Date().toDateString();
+  return storage.getItem(COMPLETED_KEY) === dayKey(getIstDay());
 }
 
+function getStoredStreak(): number {
+  const streak = parseInt(storage.getItem(STREAK_KEY) || '0', 10);
+  return streak > 0 ? streak : 0;
+}
+
+/** The streak as it stands today: 0 once it can no longer be continued */
 export function getDailyStreak(): number {
-  return parseInt(localStorage.getItem(STREAK_KEY) || '0', 10);
+  const lastDay = parseDayKey(storage.getItem(STREAK_DATE_KEY));
+  if (lastDay === null) return 0;
+  // Days since the last completion: 0 is today and 1 is yesterday, both still
+  // alive. 2 means one day was missed, which only an unused Streak Diya can cover.
+  const gap = getIstDay() - lastDay;
+  if (gap <= 1 || (gap === 2 && hasStreakShield())) return getStoredStreak();
+  return 0;
 }
 
 // Streak Diya (Chai Stall purchase) — protects the streak through one missed day
 export function hasStreakShield(): boolean {
-  return localStorage.getItem(STREAK_SHIELD_KEY) === '1';
+  return storage.getItem(STREAK_SHIELD_KEY) === '1';
 }
 
 export function grantStreakShield(): void {
-  localStorage.setItem(STREAK_SHIELD_KEY, '1');
+  storage.setItem(STREAK_SHIELD_KEY, '1');
 }
 
 // ─── Dev Sabha: devta mohra collection ───
 
 export function getMohraCollection(): boolean[] {
-  const raw = localStorage.getItem(MOHRA_COLLECTION_KEY);
+  const raw = storage.getItem(MOHRA_COLLECTION_KEY);
   if (raw) {
     try {
       const parsed = JSON.parse(raw);
@@ -100,43 +149,48 @@ export function getMohraCollection(): boolean[] {
 function markMohraCollected(dayIndex: number): void {
   const mohras = getMohraCollection();
   mohras[dayIndex] = true;
-  localStorage.setItem(MOHRA_COLLECTION_KEY, JSON.stringify(mohras));
+  storage.setItem(MOHRA_COLLECTION_KEY, JSON.stringify(mohras));
 }
 
 export function allMohrasCollected(): boolean {
   return getMohraCollection().every(Boolean);
 }
 
-function markDailyComplete(): { streak: number; milestoneHit: StreakMilestone | null; allMohrasJustCollected: boolean } {
-  const today = new Date().toDateString();
-  const lastDate = localStorage.getItem(STREAK_DATE_KEY);
+/** Records the challenge of the given IST day (the day the run started on) as done */
+function markDailyComplete(istDay: number): { streak: number; milestoneHit: StreakMilestone | null; allMohrasJustCollected: boolean } {
+  const key = dayKey(istDay);
+  const lastDay = parseDayKey(storage.getItem(STREAK_DATE_KEY));
+  const currentStreak = getStoredStreak();
+  const gap = lastDay === null ? null : istDay - lastDay;
 
-  // Check if yesterday was completed for streak
-  const yesterday = new Date();
-  yesterday.setDate(yesterday.getDate() - 1);
-  const wasYesterday = lastDate === yesterday.toDateString();
-
-  const currentStreak = getDailyStreak();
   let newStreak: number;
-  if (wasYesterday) {
+  let streakGrew = true;
+  if (gap !== null && gap <= 0) {
+    // This day is already on the streak (a second tab, or a clock set back):
+    // nothing to add, and no milestone reward to pay out twice.
+    newStreak = Math.max(currentStreak, 1);
+    streakGrew = false;
+  } else if (gap === 1) {
     newStreak = currentStreak + 1;
-  } else if (hasStreakShield()) {
-    // Missed a day, but the Streak Diya protects it once
-    localStorage.removeItem(STREAK_SHIELD_KEY);
+  } else if (gap === 2 && currentStreak > 0 && hasStreakShield()) {
+    // Exactly one day was missed: the Streak Diya covers it and is used up
+    storage.removeItem(STREAK_SHIELD_KEY);
     newStreak = currentStreak + 1;
   } else {
+    // First completion ever, or more than one day missed. A Diya cannot save
+    // anything here, so it is kept for a streak it can.
     newStreak = 1;
   }
 
-  localStorage.setItem(COMPLETED_KEY, today);
-  localStorage.setItem(STREAK_KEY, newStreak.toString());
-  localStorage.setItem(STREAK_DATE_KEY, today);
+  storage.setItem(COMPLETED_KEY, key);
+  storage.setItem(STREAK_KEY, newStreak.toString());
+  storage.setItem(STREAK_DATE_KEY, key);
 
   const wasAllCollected = allMohrasCollected();
-  markMohraCollected(getDayIndex());
+  markMohraCollected(dayIndexFor(istDay));
   const allMohrasJustCollected = !wasAllCollected && allMohrasCollected();
 
-  const milestoneHit: StreakMilestone | null =
+  const milestoneHit: StreakMilestone | null = !streakGrew ? null :
     newStreak === 3 ? 3 : newStreak === 7 ? 7 : newStreak === 14 ? 14 : null;
 
   return { streak: newStreak, milestoneHit, allMohrasJustCollected };
@@ -145,9 +199,14 @@ function markDailyComplete(): { streak: number; milestoneHit: StreakMilestone | 
 // ─── Per-Run Tracker ───
 
 export class DailyChallengeTracker {
+  // The IST day this run started on. The challenge and its reward stay tied to it,
+  // so a run still going at midnight is not credited with the next day's blessing.
+  private istDay: number;
   private challenge: ChallengeDefinition;
   private completed = false;
   private alreadyDone: boolean;
+  // What saving the completion reported; set the moment the challenge is completed
+  private saved: { milestoneHit: StreakMilestone | null; allMohrasJustCollected: boolean } | null = null;
 
   // Counters
   private apples = 0;
@@ -163,8 +222,9 @@ export class DailyChallengeTracker {
   private usedRevive = false;
 
   constructor() {
-    this.challenge = getDailyChallenge();
-    this.alreadyDone = isDailyChallengeCompleted();
+    this.istDay = getIstDay();
+    this.challenge = CHALLENGES[dayIndexFor(this.istDay)];
+    this.alreadyDone = storage.getItem(COMPLETED_KEY) === dayKey(this.istDay);
   }
 
   get isAlreadyDone(): boolean {
@@ -247,12 +307,28 @@ export class DailyChallengeTracker {
   private checkCompletion(): void {
     if (this.completed || this.alreadyDone) return;
     const { current, target } = this.getProgress();
-    if (current >= target) {
-      this.completed = true;
-    }
+    if (current >= target) this.complete();
   }
 
-  /** Call on game over to check end-of-run conditions + persist */
+  /** Saved at once rather than at game over: a player who sees "COMPLETE!" and
+   *  then closes the tab mid-run has still earned the day and kept the streak. */
+  private complete(): void {
+    if (this.completed) return;
+    this.completed = true;
+    const { milestoneHit, allMohrasJustCollected } = markDailyComplete(this.istDay);
+    this.saved = { milestoneHit, allMohrasJustCollected };
+  }
+
+  /** The streak milestone this run's completion reached. Handed out once, so its
+   *  reward is paid once whether it is collected mid-run or at game over. */
+  takeMilestone(): StreakMilestone | null {
+    if (!this.saved) return null;
+    const hit = this.saved.milestoneHit;
+    this.saved.milestoneHit = null;
+    return hit;
+  }
+
+  /** Call on game over: checks the end-of-run conditions and reports the result */
   finalizeRun(): { completed: boolean; milestoneHit: StreakMilestone | null; allMohrasJustCollected: boolean } {
     if (this.alreadyDone) return { completed: false, milestoneHit: null, allMohrasJustCollected: false };
 
@@ -260,16 +336,19 @@ export class DailyChallengeTracker {
     const c = this.challenge;
     if (c.checkType === 'endApples') {
       const { current, target } = this.getProgress();
-      if (current >= target) this.completed = true;
+      if (current >= target) this.complete();
     }
     if (c.checkType === 'noShield' && !this.usedShield) {
       const { current, target } = this.getProgress();
-      if (current >= target) this.completed = true;
+      if (current >= target) this.complete();
     }
 
     if (this.completed) {
-      const { milestoneHit, allMohrasJustCollected } = markDailyComplete();
-      return { completed: true, milestoneHit, allMohrasJustCollected };
+      return {
+        completed: true,
+        milestoneHit: this.takeMilestone(),
+        allMohrasJustCollected: this.saved?.allMohrasJustCollected ?? false,
+      };
     }
     return { completed: false, milestoneHit: null, allMohrasJustCollected: false };
   }

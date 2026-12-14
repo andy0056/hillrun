@@ -52,10 +52,11 @@ import {
   STREAK_MILESTONE_3_APPLES,
   STREAK_TRAIL_FLAG_KEY,
   STREAK_TRAIL_INTERVAL,
+  getChallengeScore,
 } from '../config';
 import { Player } from '../objects/Player';
 import { Obstacle, ObstacleType } from '../objects/Obstacle';
-import { Collectible } from '../objects/Collectible';
+import { Collectible, CollectibleType } from '../objects/Collectible';
 import { PowerUp } from '../objects/PowerUp';
 import { ParallaxBackground } from '../objects/ParallaxBackground';
 import { ScoreManager } from '../utils/ScoreManager';
@@ -70,10 +71,45 @@ import { Haptic } from '../utils/HapticManager';
 import { DailyChallengeTracker, isDailyChallengeCompleted } from '../utils/DailyChallenge';
 import { DroppedTopi, getDroppedTopi, saveDroppedTopi, clearDroppedTopi } from '../utils/TopiTracker';
 import { RoadDirector } from '../utils/RoadDirector';
+import { logEvent, logEventOnce, scoreBucket, durationBucket } from '../utils/Analytics';
+import { storage } from '../utils/SafeStorage';
 
 const OBSTACLE_TYPES: ObstacleType[] = ['pothole', 'monkey', 'cow', 'yak', 'landslide', 'temple-bell'];
+// Everything that is jumped. The temple bell is the only obstacle that needs a slide.
+const JUMP_OBSTACLE_TYPES: ObstacleType[] = OBSTACLE_TYPES.filter(t => t !== 'temple-bell');
 
 const ZONE_NAMES = ['Kullu Valley', 'Shimla Ridge', 'Spiti Valley'];
+
+// First run: this many obstacles must be behind the player before a temple bell may be chosen
+const FIRST_RUN_BELL_AFTER_PASSED = 6;
+// How long the Revive button ignores presses after its prompt opens
+const REVIVE_ARM_MS = 350;
+// While the slide hint is up the world runs at this fraction of its speed. At full
+// speed the bell reaches the runner about 0.6 s after it comes on screen, which is
+// not enough to read "Swipe down to slide!" and do it.
+const SLIDE_HINT_SPEED_MULT = 0.5;
+// A bell can also be jumped, and a player who always jumps never sets the learned
+// flag: after this many runs with the hint it is retired anyway.
+const SLIDE_HINT_MAX_RUNS = 3;
+const SLIDE_HINT_RUNS_KEY = 'hillrun-slide-hint-runs';
+
+// Set once the player has actually slid under a temple bell; until then the first
+// bell of each run comes with a "Swipe down to slide!" hint.
+const LEARNED_SLIDE_KEY = 'hillrun-learned-slide';
+// Stands in for the stored flag for the rest of the visit when it cannot be saved
+let learnedSlideThisVisit = false;
+
+// Flags go through SafeStorage like every other saved value, so the Chai Stall
+// (which sets the chai and siddu flags) and this scene always agree, even where
+// localStorage is blocked and the value only lives in memory for the visit.
+function readFlag(key: string): boolean {
+  return storage.getItem(key) === '1';
+}
+
+function writeFlag(key: string, on: boolean): void {
+  if (on) storage.setItem(key, '1');
+  else storage.removeItem(key);
+}
 
 export class GameScene extends Phaser.Scene {
   private player!: Player;
@@ -121,6 +157,8 @@ export class GameScene extends Phaser.Scene {
   // Swipe detection
   private pointerStartY!: number;
   private pointerStartTime!: number;
+  // Pointers whose press happened in this run (see the pointerup handler)
+  private pressedPointers!: Set<number>;
 
   // Devta Blessings state
   private isSprintActive!: boolean;
@@ -142,6 +180,19 @@ export class GameScene extends Phaser.Scene {
   private hintText!: Phaser.GameObjects.Text | null;
   private lastMilestoneIdx!: number;
   private comboGlow!: Phaser.GameObjects.Rectangle | null;
+  // The first run holds the speed ramp until its obstacle-free opening is over
+  private speedRampHeld!: boolean;
+
+  // Teaching the slide inside the run
+  private hasLearnedSlide!: boolean;
+  private slideHintShown!: boolean;
+  private slideHint!: Phaser.GameObjects.Container | null;
+  private slideHintBell!: Obstacle | null;
+  private obstaclesPassedCount!: number;
+
+  // Game-time length of the run so far, in ms. Advances only in update(), so it
+  // stands still with everything else while the revive prompt is up.
+  private runTimeMs!: number;
 
   // Visual polish state
   private vignetteFX: any = null;
@@ -186,6 +237,9 @@ export class GameScene extends Phaser.Scene {
   }
 
   create(): void {
+    // The revive prompt pauses the scene clock; make sure no run can start with it stopped
+    this.time.paused = false;
+
     this.isGameOver = false;
     this.currentSpeed = INITIAL_SPEED;
     this.lastObstacleX = GAME_WIDTH + 200;
@@ -203,6 +257,7 @@ export class GameScene extends Phaser.Scene {
     this.showingRevivePrompt = false;
     this.pointerStartY = 0;
     this.pointerStartTime = 0;
+    this.pressedPointers = new Set();
 
     // First-run state
     this.isFirstRun = isFirstRun();
@@ -212,7 +267,16 @@ export class GameScene extends Phaser.Scene {
     this.hintText = null;
     this.lastMilestoneIdx = -1;
     this.comboGlow = null;
-    this.lastNearMissTime = 0;
+    this.speedRampHeld = false;
+    this.hasLearnedSlide = learnedSlideThisVisit || readFlag(LEARNED_SLIDE_KEY)
+      || (parseInt(storage.getItem(SLIDE_HINT_RUNS_KEY) || '0', 10) || 0) >= SLIDE_HINT_MAX_RUNS;
+    this.slideHintShown = false;
+    this.slideHint = null;
+    this.slideHintBell = null;
+    this.obstaclesPassedCount = 0;
+    this.runTimeMs = 0;
+    // Measured against runTimeMs, which starts at 0: the first near miss is never on cooldown
+    this.lastNearMissTime = -NEAR_MISS_COOLDOWN;
     this.lastBubbleText = '';
     this.passedObstacles = new Set();
     this.bellsSlidUnder = new Set();
@@ -283,13 +347,21 @@ export class GameScene extends Phaser.Scene {
     // Input — decide jump vs slide on release: tap = jump, swipe-down = slide.
     // (Jumping on pointerdown would make the player airborne before pointerup
     // could ever detect a swipe, so the decision has to wait for release.)
-    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) => {
       if (this.isGameOver || this.showingRevivePrompt) return;
+      // A press on a button (mute, Revive) belongs to that button. Without this
+      // the tap that revives the runner would also make them jump on release.
+      if (over.length > 0) return;
       this.pointerStartY = pointer.y;
       this.pointerStartTime = Date.now();
+      this.pressedPointers.add(pointer.id);
     });
     this.input.on('pointerup', (pointer: Phaser.Input.Pointer) => {
-      if (this.isGameOver || this.showingRevivePrompt) return;
+      // The tap on PLAY or Skip starts this scene on its press, so its release
+      // arrives here. It is not a jump: left alone it would hop the runner and
+      // dismiss a first-timer's "Tap to jump!" hint before they had read it.
+      const pressedHere = this.pressedPointers.delete(pointer.id);
+      if (!pressedHere || this.isGameOver || this.showingRevivePrompt) return;
       const dy = pointer.y - this.pointerStartY;
       const dt = Date.now() - this.pointerStartTime;
       if (dy > 40 && dt < 300) {
@@ -300,26 +372,20 @@ export class GameScene extends Phaser.Scene {
         Haptic.light(15);
       }
       // Dismiss jump hint on first interaction
-      if (!this.hasJumped) {
-        this.hasJumped = true;
-        if (this.hintText) {
-          this.tweens.add({
-            targets: this.hintText,
-            alpha: 0,
-            duration: 300,
-            onComplete: () => { this.hintText?.destroy(); this.hintText = null; },
-          });
-        }
-      }
+      this.dismissJumpHint();
     });
     this.input.keyboard?.on('keydown-SPACE', () => {
       if (!this.isGameOver && !this.showingRevivePrompt) {
         this.player.jump();
         Haptic.light(15);
+        this.dismissJumpHint();
       }
     });
     this.input.keyboard?.on('keydown-DOWN', () => {
-      if (!this.isGameOver && !this.showingRevivePrompt) this.player.slide();
+      if (!this.isGameOver && !this.showingRevivePrompt) {
+        this.player.slide();
+        this.dismissJumpHint();
+      }
     });
 
     // HUD
@@ -346,8 +412,12 @@ export class GameScene extends Phaser.Scene {
       fontSize: '18px',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(1, 0).setDepth(10).setInteractive({ useHandCursor: true });
+    // The tutorial's Skip button sits over this corner: the second tap of a
+    // double-tap on Skip must not mute the game for good.
+    const muteOpenedAt = Date.now();
     this.muteBtn.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       pointer.event.stopPropagation();
+      if (Date.now() - muteOpenedAt < 400) return;
       const muted = SoundGenerator.toggleMute();
       this.muteBtn.setText(muted ? '🔇' : '🔊');
     });
@@ -400,48 +470,61 @@ export class GameScene extends Phaser.Scene {
     }
 
     // Consume Chai Stall buffs, purchased ahead of a run — one-shot, cleared on use
-    if (localStorage.getItem(KADAK_CHAI_FLAG_KEY) === '1') {
-      localStorage.removeItem(KADAK_CHAI_FLAG_KEY);
+    if (readFlag(KADAK_CHAI_FLAG_KEY)) {
+      writeFlag(KADAK_CHAI_FLAG_KEY, false);
       this.currentSpeed = KADAK_CHAI_START_SPEED;
       this.isShielded = true;
       this.shieldTimer = KADAK_CHAI_SHIELD_DURATION;
       this.shieldOverlay = this.add.rectangle(this.player.x, this.player.y, 36, 52, 0x66CCFF, 0.25).setDepth(4);
       this.shieldText.setText('☕ KADAK CHAI').setAlpha(1);
     }
-    if (localStorage.getItem(SIDDU_FLAG_KEY) === '1') {
-      localStorage.removeItem(SIDDU_FLAG_KEY);
+    if (readFlag(SIDDU_FLAG_KEY)) {
+      writeFlag(SIDDU_FLAG_KEY, false);
       this.reviveLimit = 2;
     }
-    if (localStorage.getItem(STREAK_TRAIL_FLAG_KEY) === '1') {
-      localStorage.removeItem(STREAK_TRAIL_FLAG_KEY);
+    if (readFlag(STREAK_TRAIL_FLAG_KEY)) {
+      writeFlag(STREAK_TRAIL_FLAG_KEY, false);
       this.trailBuffActive = true;
     }
+
+    logEvent('run_start', { first: this.isFirstRun, challenge: getChallengeScore() !== null });
 
     // Spawn timers — first run gets a delayed start + early collectibles
     if (this.isFirstRun) {
       // Welcome gift: 10 free apples
       ScoreManager.addApples(FIRST_RUN_APPLES);
       this.appleText.setText(`\u{1F34E} ${ScoreManager.getApples()}`);
-      this.effects.showPowerUpText(`Welcome! \u{1F34E}\u00D7${FIRST_RUN_APPLES}`, '#FF6666');
+      // Announced after the camera's fade-in: the text fades within a second,
+      // so shown at once it would be gone before the screen was readable.
+      this.time.delayedCall(500, () => {
+        if (!this.isGameOver) {
+          this.effects.showPowerUpText(`Welcome! \u{1F34E}\u00D7${FIRST_RUN_APPLES}`, '#FF6666');
+        }
+      });
 
-      // Delay first obstacle so player can orient
+      // Delay first obstacle so player can orient. The speed ramp waits with it:
+      // left running, the pause itself would bring the first obstacle in faster
+      // than an ordinary run does.
+      this.speedRampHeld = true;
       this.time.delayedCall(FIRST_OBSTACLE_DELAY, () => {
+        this.speedRampHeld = false;
         if (!this.isGameOver) {
           this.scheduleObstacle();
         }
       });
 
-      // Spawn 2 early collectibles (apples) for immediate reward
+      // Spawn 2 early apples for immediate reward
       this.time.delayedCall(1500, () => {
-        if (!this.isGameOver) this.spawnCollectible();
+        if (!this.isGameOver) this.spawnCollectible('apple');
       });
       this.time.delayedCall(2500, () => {
-        if (!this.isGameOver) this.spawnCollectible();
+        if (!this.isGameOver) this.spawnCollectible('apple');
       });
       this.scheduleCollectible();
 
-      // Show hint text
-      this.hintText = this.add.text(GAME_WIDTH / 2, GROUND_Y - 100, 'Tap to jump!', {
+      // Show hint text. It sits above the line the runner's speech bubbles pop
+      // up on, so the start-of-run bubble does not cover it.
+      this.hintText = this.add.text(GAME_WIDTH / 2, GROUND_Y - 140, 'Tap to jump!', {
         fontSize: '16px',
         fontFamily: 'Arial Black, Arial',
         color: '#FFFFFF',
@@ -461,8 +544,7 @@ export class GameScene extends Phaser.Scene {
         ease: 'Sine.easeInOut',
       });
 
-      // Mark as played
-      markPlayed();
+      // "Has played" is recorded in gameOver(), when this run ends — not here.
     } else {
       this.scheduleObstacle();
       this.scheduleCollectible();
@@ -508,18 +590,129 @@ export class GameScene extends Phaser.Scene {
     this.effects.showSpeechBubble(x, y, this.pickRandom(pool), color);
   }
 
-  update(_time: number, delta: number): void {
-    if (this.isGameOver) return;
+  /** Fades out the first-run "Tap to jump!" hint. Safe to call any number of times. */
+  private dismissJumpHint(): void {
+    this.hasJumped = true;
+    const hint = this.hintText;
+    if (!hint) return;
+    this.hintText = null;
+    this.tweens.killTweensOf(hint); // the pulse
+    this.tweens.add({
+      targets: hint,
+      alpha: 0,
+      duration: 300,
+      onComplete: () => hint.destroy(),
+    });
+  }
 
-    // Road Director's pressure/breather clock — frozen while the revive
-    // prompt has physics paused, same as everything else gameplay-timed.
-    if (!this.showingRevivePrompt) {
-      this.roadDirector.update(delta);
-    }
+  /** "Swipe down to slide!" with a bobbing down arrow, styled like the jump hint.
+   *  Stays up until `bell` has passed the player (see update()). */
+  private showSlideHint(bell: Obstacle): void {
+    this.slideHintShown = true;
+    this.slideHintBell = bell;
+    this.dismissJumpHint();
+    const hintRuns = parseInt(storage.getItem(SLIDE_HINT_RUNS_KEY) || '0', 10) || 0;
+    storage.setItem(SLIDE_HINT_RUNS_KEY, String(hintRuns + 1));
+
+    const label = this.add.text(0, 0, 'Swipe down to slide!', {
+      fontSize: '16px',
+      fontFamily: 'Arial Black, Arial',
+      color: '#FFFFFF',
+      stroke: '#000000',
+      strokeThickness: 3,
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(0.5);
+
+    // Drawn rather than typed: an arrow glyph or emoji looks different on every phone
+    const arrow = this.add.graphics();
+    const shape = [
+      { x: -5, y: -12 }, { x: 5, y: -12 }, { x: 5, y: 0 }, { x: 12, y: 0 },
+      { x: 0, y: 13 }, { x: -12, y: 0 }, { x: -5, y: 0 },
+    ];
+    arrow.fillStyle(0xFFFFFF, 1);
+    arrow.fillPoints(shape, true);
+    arrow.lineStyle(2, 0x000000, 1);
+    arrow.strokePoints(shape, true);
+    arrow.setPosition(0, 28);
+
+    this.slideHint = this.add.container(GAME_WIDTH / 2, GROUND_Y - 156, [label, arrow])
+      .setDepth(10).setAlpha(0.9);
+
+    this.tweens.add({
+      targets: this.slideHint,
+      scaleX: 1.1,
+      scaleY: 1.1,
+      duration: 600,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
+    this.tweens.add({
+      targets: arrow,
+      y: 38,
+      duration: 300,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeIn',
+    });
+
+    logEvent('slide_hint_shown');
+  }
+
+  private hideSlideHint(): void {
+    this.slideHintBell = null;
+    const hint = this.slideHint;
+    if (!hint) return;
+    this.slideHint = null;
+    this.tweens.killTweensOf(hint.list);
+    this.tweens.killTweensOf(hint);
+    this.tweens.add({
+      targets: hint,
+      alpha: 0,
+      duration: 200,
+      onComplete: () => hint.destroy(),
+    });
+  }
+
+  /** True when no other obstacle stands between the player and `target`. */
+  private isNextObstacle(target: Obstacle): boolean {
+    const playerLeft = (this.player.body as Phaser.Physics.Arcade.Body).left;
+    return !(this.obstacles.getChildren() as Obstacle[]).some(o =>
+      o !== target && o.active && o.x < target.x
+      && (o.body as Phaser.Physics.Arcade.Body).right > playerLeft
+    );
+  }
+
+  /** The player has really slid under a bell: the slide hint is never needed again. */
+  private markSlideLearned(): void {
+    if (this.hasLearnedSlide) return;
+    this.hasLearnedSlide = true;
+    learnedSlideThisVisit = true;
+    writeFlag(LEARNED_SLIDE_KEY, true);
+  }
+
+  /** First run only: no temple bell until the player has got past a handful of obstacles. */
+  private get bellsAllowed(): boolean {
+    return !this.isFirstRun || this.obstaclesPassedCount >= FIRST_RUN_BELL_AFTER_PASSED;
+  }
+
+  update(_time: number, delta: number): void {
+    // While the revive prompt is up the whole run stands still: nothing below
+    // may advance. freezeRun() stops what runs outside update().
+    if (this.isGameOver || this.showingRevivePrompt) return;
+
+    this.runTimeMs += delta;
+
+    // Road Director's pressure/breather clock
+    this.roadDirector.update(delta);
 
     // Speed ramp (respect healing slow-mo)
-    const effectiveSpeedMult = this.isHealingActive ? HEALING_SPEED_MULT : (this.isSprintActive ? 2 : 1);
-    this.currentSpeed = Math.min(this.currentSpeed + SPEED_INCREMENT * (delta / 16.67), MAX_SPEED);
+    // slideHintBell is set exactly while the slide hint is on screen
+    const effectiveSpeedMult = (this.isHealingActive ? HEALING_SPEED_MULT : (this.isSprintActive ? 2 : 1))
+      * (this.slideHintBell ? SLIDE_HINT_SPEED_MULT : 1);
+    if (!this.speedRampHeld) {
+      this.currentSpeed = Math.min(this.currentSpeed + SPEED_INCREMENT * (delta / 16.67), MAX_SPEED);
+    }
     const effectiveSpeed = this.currentSpeed * effectiveSpeedMult;
 
     // Speed milestone check
@@ -637,8 +830,12 @@ export class GameScene extends Phaser.Scene {
         }
       }
       // Camera zoom pulse for "wow" moment
-      this.cameras.main.zoomTo(1.02, 300, 'Sine.easeOut', false, (_cam: any, progress: number) => {
-        if (progress >= 1) this.cameras.main.zoomTo(1, 300, 'Sine.easeIn');
+      // The way back is chained on the completion event: asked for from the
+      // zoom's own update callback, Phaser refuses it (the effect still counts as
+      // running) and the camera would stay at 1.02 for the rest of the run.
+      this.cameras.main.zoomTo(1.02, 300, 'Sine.easeOut');
+      this.cameras.main.once(Phaser.Cameras.Scene2D.Events.ZOOM_COMPLETE, () => {
+        if (!this.isGameOver) this.cameras.main.zoomTo(1, 300, 'Sine.easeIn');
       });
 
       // Himachali zone bubble + vocal whoop
@@ -762,8 +959,10 @@ export class GameScene extends Phaser.Scene {
       this.lightningOverlay.setAlpha(Math.sin(Date.now() / 80) * 0.1 + 0.15);
     }
 
-    // Update obstacle speeds, cleanup & near-miss detection
-    const now = Date.now();
+    // Update obstacle speeds, cleanup & near-miss detection.
+    // The near-miss cooldown is measured on the run's own clock, not the wall
+    // clock, so it does not run down while the revive prompt is up.
+    const now = this.runTimeMs;
     this.obstacles.getChildren().forEach((obj) => {
       const obs = obj as Obstacle;
       obs.setSpeed(effectiveSpeed);
@@ -773,21 +972,31 @@ export class GameScene extends Phaser.Scene {
       // just as the bell clears; and a player who stands up while still under the
       // bell is hit (and the bell destroyed or the run ended) before it can clear,
       // so a latched bell that clears really was slid under.
-      if (obs.obstacleType === 'temple-bell' && !this.showingRevivePrompt) {
+      if (obs.obstacleType === 'temple-bell') {
         const pb = this.player.body as Phaser.Physics.Arcade.Body;
         const ob = obs.body as Phaser.Physics.Arcade.Body;
         if (ob.right <= pb.left) {
           if (this.bellsSlidUnder.delete(obs.id)) {
             this.challengeTracker.trackSlide();
             this.updateChallengeHud();
+            this.markSlideLearned();
           }
         } else if (this.player.isSliding && ob.left < pb.right) {
           this.bellsSlidUnder.add(obs.id);
+        }
+        // Teaching hint: the first bell to come on screen in a run, for a player
+        // who has never slid under one. Held back while another obstacle is
+        // still between the player and the bell: "swipe down" while a monkey
+        // needs jumping would get them hit.
+        if (!this.hasLearnedSlide && !this.slideHintShown && obs.x < GAME_WIDTH + 12
+          && ob.right > pb.left && this.isNextObstacle(obs)) {
+          this.showSlideHint(obs);
         }
       }
       // Near-miss detection: obstacle just passed player
       if (obs.x < this.player.x - 10 && !this.passedObstacles.has(obs.id)) {
         this.passedObstacles.add(obs.id);
+        this.obstaclesPassedCount++;
         // Track obstacle passed for daily challenge
         this.challengeTracker.trackObstaclePassed();
         this.updateChallengeHud();
@@ -812,6 +1021,16 @@ export class GameScene extends Phaser.Scene {
       }
     });
 
+    // The slide hint stays until its bell is past the player, or gone (a shield,
+    // lightning or a revive can destroy it first)
+    if (this.slideHintBell) {
+      const bell = this.slideHintBell;
+      if (!bell.active
+        || (bell.body as Phaser.Physics.Arcade.Body).right <= (this.player.body as Phaser.Physics.Arcade.Body).left) {
+        this.hideSlideHint();
+      }
+    }
+
     this.collectibles.getChildren().forEach((obj) => {
       const c = obj as Collectible;
       c.setSpeed(effectiveSpeed);
@@ -835,7 +1054,8 @@ export class GameScene extends Phaser.Scene {
         // timer running so pressure resumes promptly once it ends.
         if (!this.roadDirector.isBreather) {
           const chunk = this.roadDirector.pickChunk();
-          if (chunk) {
+          // A chunk with a bell in it waits for the same first-run rule as a lone bell
+          if (chunk && (this.bellsAllowed || !chunk.obstacles.some(o => o.type === 'temple-bell'))) {
             this.spawnChunk(chunk);
           } else {
             this.spawnObstacle();
@@ -915,7 +1135,7 @@ export class GameScene extends Phaser.Scene {
     this.obstaclesSpawned++;
     const type = (this.isFirstRun && this.obstaclesSpawned <= 3)
       ? 'pothole' as ObstacleType
-      : Phaser.Utils.Array.GetRandom(OBSTACLE_TYPES);
+      : Phaser.Utils.Array.GetRandom(this.bellsAllowed ? OBSTACLE_TYPES : JUMP_OBSTACLE_TYPES);
     const obstacle = new Obstacle(this, spawnX, type);
     this.obstacles.add(obstacle);
     (obstacle.body as Phaser.Physics.Arcade.Body).setAllowGravity(false);
@@ -948,9 +1168,10 @@ export class GameScene extends Phaser.Scene {
     this.obstaclesSpawned += chunk.obstacles.length;
   }
 
-  private spawnCollectible(): void {
+  /** Spawns a random collectible, or exactly `forceType` when one is given. */
+  private spawnCollectible(forceType?: CollectibleType): void {
     // Golden Monal rare spawn
-    if (Math.random() < GOLDEN_MONAL_CHANCE) {
+    if (!forceType && Math.random() < GOLDEN_MONAL_CHANCE) {
       const monal = new Collectible(this, GAME_WIDTH + 30, 'golden-monal');
       this.collectibles.add(monal);
       (monal.body as Phaser.Physics.Arcade.Body).setAllowGravity(false);
@@ -967,7 +1188,7 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
-    const collectible = new Collectible(this, GAME_WIDTH + 30);
+    const collectible = new Collectible(this, GAME_WIDTH + 30, forceType);
     this.collectibles.add(collectible);
     (collectible.body as Phaser.Physics.Arcade.Body).setAllowGravity(false);
     collectible.setSpeed(this.currentSpeed);
@@ -1062,11 +1283,28 @@ export class GameScene extends Phaser.Scene {
     this.gameOver();
   }
 
+  /** Stops the run dead while the revive prompt is up. update() returns early on
+   *  showingRevivePrompt, which holds every per-frame accumulator (score,
+   *  distance, speed ramp, Road Director, power-up and combo timers). This
+   *  covers what runs outside update(): physics, the scene clock (every spawn
+   *  timer and delayed call) and the runner's animation. Tweens are not on the
+   *  scene clock and keep running; the prompt's own countdown is one. */
+  private freezeRun(): void {
+    this.physics.pause();
+    this.time.paused = true;
+    this.player.anims.pause();
+  }
+
+  private unfreezeRun(): void {
+    this.physics.resume();
+    this.time.paused = false;
+    this.player.anims.resume();
+  }
+
   private showRevivePrompt(): void {
     this.showingRevivePrompt = true;
-
-    // Pause game momentarily
-    this.physics.pause();
+    this.freezeRun();
+    logEvent('revive_offer');
 
     // Dim overlay
     const dimBg = this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x000000, 0.4).setDepth(18);
@@ -1097,30 +1335,38 @@ export class GameScene extends Phaser.Scene {
       reviveBtn.destroy();
       reviveText.destroy();
       countdownText.destroy();
-      if (countdownTimer) countdownTimer.destroy();
+      countdownTween.stop();
     };
 
-    // Revive on tap
+    // Revive on tap. The prompt opens under the finger of a player who was
+    // tapping to jump when they were hit: a press in its first moments is that
+    // jump arriving late, not a decision to spend apples.
+    const promptOpenedAt = Date.now();
     reviveBtn.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       pointer.event.stopPropagation();
+      if (Date.now() - promptOpenedAt < REVIVE_ARM_MS) return;
       cleanup();
       this.executeRevive();
     });
 
-    // Countdown timer
-    const countdownTimer = this.time.addEvent({
-      delay: 1000,
-      repeat: 2,
-      callback: () => {
-        countdown--;
-        if (countdown <= 0) {
-          cleanup();
-          this.showingRevivePrompt = false;
-          this.physics.resume();
-          this.gameOver();
-        } else {
+    // Countdown — a tween, not a scene timer: the scene clock is stopped with
+    // the rest of the run, and tweens do not run on it.
+    const countdownTween = this.tweens.addCounter({
+      from: 3,
+      to: 0,
+      duration: 3000,
+      onUpdate: (tween: Phaser.Tweens.Tween) => {
+        const secondsLeft = Math.ceil(tween.getValue() ?? 0);
+        if (secondsLeft > 0 && secondsLeft < countdown) {
+          countdown = secondsLeft;
           countdownText.setText(`${countdown}`);
         }
+      },
+      onComplete: () => {
+        cleanup();
+        this.showingRevivePrompt = false;
+        this.unfreezeRun();
+        this.gameOver();
       },
     });
   }
@@ -1130,9 +1376,10 @@ export class GameScene extends Phaser.Scene {
     this.reviveCount++;
     this.showingRevivePrompt = false;
     this.appleText.setText(`🍎 ${ScoreManager.getApples()}`);
+    logEvent('revive_used');
 
-    // Resume physics
-    this.physics.resume();
+    // Resume everything the prompt froze
+    this.unfreezeRun();
 
     // Grant temporary invincibility
     this.isShielded = true;
@@ -1168,6 +1415,30 @@ export class GameScene extends Phaser.Scene {
 
   private gameOver(): void {
     this.isGameOver = true;
+
+    // The first real run has now ended: from here on the player is a returning
+    // one. (Recorded here rather than at the start so that a run abandoned by
+    // closing the tab still gets the gentle first-run treatment next time.)
+    markPlayed();
+
+    const finalScore = ScoreManager.getScore();
+    logEvent('run_end', {
+      score: scoreBucket(finalScore),
+      duration: durationBucket(this.runTimeMs / 1000),
+      cause: this.lastHitObstacleType ?? 'unknown',
+      zone: ZONE_NAMES[this.currentZone],
+      revived: this.reviveCount > 0,
+      first: this.isFirstRun,
+    });
+    const challengeScore = getChallengeScore();
+    if (challengeScore !== null && finalScore >= challengeScore) {
+      // Once per page load, so it can be read against challenge_open
+      logEventOnce('challenge_beaten');
+    }
+
+    // Teaching hints have no place in the death freeze-frame
+    this.dismissJumpHint();
+    this.hideSlideHint();
 
     // End active power-ups
     if (this.isSprintActive) this.endSprint();
@@ -1211,7 +1482,8 @@ export class GameScene extends Phaser.Scene {
     // Topi Vaapsi — drop a topi at this death's distance; always replaces any earlier drop
     saveDroppedTopi(this.distanceTraveled, deathCause);
 
-    this.cameras.main.zoomTo(1.4, 600, 'Sine.easeInOut');
+    // force: replaces a zone-change zoom pulse if one happens to be running
+    this.cameras.main.zoomTo(1.4, 600, 'Sine.easeInOut', true);
     // Scroll camera to center on player
     this.cameras.main.pan(this.player.x, this.player.y, 600, 'Sine.easeInOut');
 
@@ -1262,19 +1534,9 @@ export class GameScene extends Phaser.Scene {
       this.appleText.setText(`\u{1F34E} ${ScoreManager.getApples()}`);
     }
 
-    // Streak milestones
-    if (challengeResult.milestoneHit === 3) {
-      ScoreManager.saveWalletApples(ScoreManager.getWalletApples() + STREAK_MILESTONE_3_APPLES);
-    } else if (challengeResult.milestoneHit === 7) {
-      localStorage.setItem(SIDDU_FLAG_KEY, '1'); // reuse the extra-revive mechanism as the 7-day reward
-    } else if (challengeResult.milestoneHit === 14) {
-      localStorage.setItem(STREAK_TRAIL_FLAG_KEY, '1');
-    }
-
-    // Dev Sabha: all 12 devta mohras collected
-    if (challengeResult.allMohrasJustCollected) {
-      this.effects.showRathParade();
-    }
+    // Streak milestone of a completion that only counted at the end of the run.
+    // A mid-run completion was paid when it happened (updateChallengeHud).
+    this.payStreakMilestone(challengeResult.milestoneHit);
 
     // Bank this run's apples now rather than when the next run starts, so they are
     // in the wallet when the player opens the Chai Stall and are not lost if the
@@ -1313,12 +1575,26 @@ export class GameScene extends Phaser.Scene {
           challengeComplete: challengeCompleted,
           challengeProgress,
           challengeInfo: this.challengeTracker.challengeInfo,
+          distance: this.distanceTraveled,
+          sabhaComplete: challengeResult.allMohrasJustCollected,
         });
       });
     });
   }
 
   /** Update the challenge HUD progress text */
+  /** Pays a streak milestone's reward straight into saved state, so it is kept
+   *  even if the player leaves before the run ends. */
+  private payStreakMilestone(milestone: 3 | 7 | 14 | null): void {
+    if (milestone === 3) {
+      ScoreManager.saveWalletApples(ScoreManager.getWalletApples() + STREAK_MILESTONE_3_APPLES);
+    } else if (milestone === 7) {
+      writeFlag(SIDDU_FLAG_KEY, true); // reuse the extra-revive mechanism as the 7-day reward
+    } else if (milestone === 14) {
+      writeFlag(STREAK_TRAIL_FLAG_KEY, true);
+    }
+  }
+
   private updateChallengeHud(): void {
     if (this.challengeTracker.isAlreadyDone || this.challengeJustCompleted) return;
     const prog = this.challengeTracker.getProgress();
@@ -1329,6 +1605,8 @@ export class GameScene extends Phaser.Scene {
       this.challengeJustCompleted = true;
       this.challengeHud.setText('\u{1F3AF} \u2705 COMPLETE!');
       this.challengeHud.setColor('#44FF44');
+      // The tracker has already saved the day; the streak reward is saved with it
+      this.payStreakMilestone(this.challengeTracker.takeMilestone());
 
       // Reward: bonus apples + celebration
       ScoreManager.addApples(DAILY_CHALLENGE_REWARD);
@@ -1535,7 +1813,7 @@ export class GameScene extends Phaser.Scene {
     SoundGenerator.playSprint();
     SoundGenerator.playVocalHmm();
     Haptic.strong(100);
-    this.effects.showPowerUpText('🔥 Hadimba\'s Sprint!', '#FF4444');
+    this.effects.showPowerUpText('🔥 Pahadi Sprint!', '#FF4444');
     this.time.delayedCall(400, () => this.showBubble(this.player.x + 20, this.player.y - 65, BUBBLE_POOLS.sprint, '#FF4444'));
   }
 
@@ -1557,7 +1835,7 @@ export class GameScene extends Phaser.Scene {
     SoundGenerator.playLightning();
     SoundGenerator.playVocalHmm();
     Haptic.medium(60);
-    this.effects.showPowerUpText('⚡ Bijli Mahadev!', '#FFDD00');
+    this.effects.showPowerUpText('⚡ Bijli Kavach!', '#FFDD00');
     this.time.delayedCall(400, () => this.showBubble(this.player.x + 20, this.player.y - 65, BUBBLE_POOLS.lightning, '#FFDD00'));
   }
 

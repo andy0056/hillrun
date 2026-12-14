@@ -15,9 +15,12 @@ import { SoundGenerator } from '../utils/SoundGenerator';
 import { CostumeManager, COSTUMES } from '../utils/CostumeManager';
 import { hasStreakShield, grantStreakShield } from '../utils/DailyChallenge';
 import { Haptic } from '../utils/HapticManager';
+import { storage } from '../utils/SafeStorage';
 
 export class ChaiStallScene extends Phaser.Scene {
   private walletText!: Phaser.GameObjects.Text;
+  /** Every row's redraw: one purchase changes what the other rows can afford and say */
+  private rowRefreshers: Array<() => void> = [];
 
   constructor() {
     super({ key: 'ChaiStallScene' });
@@ -25,6 +28,7 @@ export class ChaiStallScene extends Phaser.Scene {
 
   create(): void {
     const tS = 1 / ASSET_SCALE;
+    this.rowRefreshers = [];
 
     this.add.tileSprite(0, 0, GAME_WIDTH, GAME_HEIGHT, 'sky').setOrigin(0, 0);
     this.add.tileSprite(0, 0, GAME_WIDTH, 8, 'kullu-border').setOrigin(0, 0).setAlpha(0.85).setTileScale(tS, tS);
@@ -87,22 +91,22 @@ export class ChaiStallScene extends Phaser.Scene {
     const rowH = 66;
 
     y = this.buildRow(y, rowH, 'chai-tumbler', 20, 24, 'Kadak Chai', 'Next run: faster start + shield', CHAI_STALL_KADAK_CHAI_COST, () => {
-      return localStorage.getItem(KADAK_CHAI_FLAG_KEY) === '1';
+      return storage.getItem(KADAK_CHAI_FLAG_KEY) === '1';
     }, () => {
       if (!ScoreManager.spendWalletApples(CHAI_STALL_KADAK_CHAI_COST)) return false;
-      localStorage.setItem(KADAK_CHAI_FLAG_KEY, '1');
+      storage.setItem(KADAK_CHAI_FLAG_KEY, '1');
       return true;
     });
 
     y = this.buildRow(y, rowH, 'siddu', 26, 20, 'Siddu', 'One extra revive this run', CHAI_STALL_SIDDU_COST, () => {
-      return localStorage.getItem(SIDDU_FLAG_KEY) === '1';
+      return storage.getItem(SIDDU_FLAG_KEY) === '1';
     }, () => {
       if (!ScoreManager.spendWalletApples(CHAI_STALL_SIDDU_COST)) return false;
-      localStorage.setItem(SIDDU_FLAG_KEY, '1');
+      storage.setItem(SIDDU_FLAG_KEY, '1');
       return true;
     });
 
-    y = this.buildRow(y, rowH, 'diya', 20, 22, 'Streak Diya', 'Protects your streak once', CHAI_STALL_STREAK_DIYA_COST, () => {
+    y = this.buildRow(y, rowH, 'diya', 20, 22, 'Streak Diya', 'Saves your streak if you miss a day', CHAI_STALL_STREAK_DIYA_COST, () => {
       return hasStreakShield();
     }, () => {
       if (!ScoreManager.spendWalletApples(CHAI_STALL_STREAK_DIYA_COST)) return false;
@@ -116,11 +120,15 @@ export class ChaiStallScene extends Phaser.Scene {
     for (const costume of lockedCostumes) {
       const prefix = CostumeManager.getTexturePrefix(costume.id);
       const spriteKey = `${prefix}-run-1`;
-      y = this.buildRow(y, rowH, this.textures.exists(spriteKey) ? spriteKey : 'runner-run-1', 24, 34, costume.name, costume.description, costume.appleUnlockCost!, () => {
+      // The preview is the costume's own standing frame, at the runner's 2:3 proportions
+      y = this.buildRow(y, rowH, this.textures.exists(spriteKey) ? spriteKey : 'runner-run-1', 28, 42, costume.name, costume.description, costume.appleUnlockCost!, () => {
         return CostumeManager.getUnlocked().includes(costume.id);
       }, () => {
-        return CostumeManager.unlockWithApples(costume.id);
-      });
+        if (!CostumeManager.unlockWithApples(costume.id)) return false;
+        // Bought to be worn: put it on now, so the very next run shows it
+        CostumeManager.setSelected(costume.id);
+        return true;
+      }, () => (CostumeManager.getSelected() === costume.id ? '✓ Wearing' : '✓ Yours'));
     }
 
     this.cameras.main.fadeIn(300, 0, 0, 0);
@@ -139,6 +147,7 @@ export class ChaiStallScene extends Phaser.Scene {
     isOwned: () => boolean,
     /** Spends apples and applies the effect atomically; returns whether it succeeded */
     attemptPurchase: () => boolean,
+    ownedLabel: () => string = () => '✓ Ready',
   ): number {
     const cy = y + rowH / 2;
     this.add.rectangle(GAME_WIDTH / 2, cy, GAME_WIDTH - 32, rowH - 8, 0x1A1A2E, 0.12).setStrokeStyle(1, 0x1A1A2E, 0.2);
@@ -169,7 +178,7 @@ export class ChaiStallScene extends Phaser.Scene {
       if (isOwned()) {
         buyBtn.setFillStyle(0x888888);
         buyBtn.disableInteractive();
-        buyText.setText('✓ Ready');
+        buyText.setText(ownedLabel());
       } else if (ScoreManager.getWalletApples() < cost) {
         buyBtn.setFillStyle(0xAA6666);
         buyText.setText(`\u{1F34E} ${cost}`);
@@ -179,6 +188,7 @@ export class ChaiStallScene extends Phaser.Scene {
       }
     };
     refresh();
+    this.rowRefreshers.push(refresh);
 
     buyBtn.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       pointer.event.stopPropagation();
@@ -191,7 +201,7 @@ export class ChaiStallScene extends Phaser.Scene {
       SoundGenerator.playPowerUp();
       Haptic.medium(50);
       this.walletText.setText(`\u{1F34E} ${ScoreManager.getWalletApples()} apples`);
-      refresh();
+      this.rowRefreshers.forEach(redraw => redraw());
     });
 
     return y + rowH;

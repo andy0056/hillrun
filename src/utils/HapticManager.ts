@@ -4,6 +4,8 @@
  * Respects both sound mute and independent haptic toggle.
  */
 
+import { storage } from './SafeStorage';
+
 const HAPTIC_KEY = 'hillrun-haptic';
 
 class HapticManagerClass {
@@ -11,9 +13,12 @@ class HapticManagerClass {
   private _supported: boolean = false;
 
   init(): void {
-    this._supported = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
-    const stored = localStorage.getItem(HAPTIC_KEY);
-    this._enabled = stored !== '0'; // enabled by default
+    try {
+      this._supported = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
+    } catch (_) {
+      this._supported = false;
+    }
+    this._enabled = storage.getItem(HAPTIC_KEY) !== '0'; // enabled by default
   }
 
   get supported(): boolean {
@@ -26,7 +31,7 @@ class HapticManagerClass {
 
   toggle(): boolean {
     this._enabled = !this._enabled;
-    localStorage.setItem(HAPTIC_KEY, this._enabled ? '1' : '0');
+    storage.setItem(HAPTIC_KEY, this._enabled ? '1' : '0');
     return this._enabled;
   }
 

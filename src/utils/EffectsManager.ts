@@ -56,7 +56,8 @@ export class EffectsManager {
   }
 
   showFloatingScore(x: number, y: number, value: number): void {
-    const text = this.scene.add.text(x, y, `+${value}`, {
+    // A cost (the revive) arrives as a negative value and already carries its sign
+    const text = this.scene.add.text(x, y, `${value >= 0 ? '+' : ''}${value}`, {
       fontSize: '14px',
       fontFamily: 'Arial Black, Arial',
       color: '#FFD700',
@@ -614,8 +615,16 @@ export class EffectsManager {
     this.scene.cameras.main.shake(200, 0.01);
   }
 
-  /** Dev Sabha: all 12 devta mohras collected — Kullu Dussehra rath parade */
-  showRathParade(): void {
+  /**
+   * Dev Sabha: all 12 aashirwad received. A mela celebration and nothing more:
+   * dhol, nati dancers and a sparkle shower, with no rath, palanquin or other
+   * deity imagery and no festival named, because the Sabha's devtas come from
+   * several districts and traditions. (The method name predates that decision.)
+   */
+  showRathParade(layout?: { bannerY: number; dancersY: number }): void {
+    // Defaults suit a run in progress: dancers on the road, banner above centre
+    const dancersY = layout?.dancersY ?? GROUND_Y + 8;
+    const bannerY = layout?.bannerY ?? this.scene.cameras.main.centerY - 60;
     this.shakeScreen();
     this.scene.cameras.main.flash(500, 255, 215, 0, false);
 
@@ -631,7 +640,7 @@ export class EffectsManager {
     const spacing = 44;
     const startX = (GAME_WIDTH - (count - 1) * spacing) / 2;
     for (let i = 0; i < count; i++) {
-      const dancer = this.scene.add.sprite(startX + i * spacing, GROUND_Y + 20, 'nati-dancer-0')
+      const dancer = this.scene.add.sprite(startX + i * spacing, dancersY + 12, 'nati-dancer-0')
         .setDepth(24).setAlpha(0).setDisplaySize(18, 26);
       dancers.push(dancer);
       if (!this.scene.anims.exists('nati-dance')) {
@@ -645,7 +654,7 @@ export class EffectsManager {
       this.scene.tweens.add({
         targets: dancer,
         alpha: 1,
-        y: GROUND_Y + 8,
+        y: dancersY,
         delay: i * 80,
         duration: 300,
         ease: 'Back.easeOut',
@@ -667,9 +676,9 @@ export class EffectsManager {
     }).setDepth(23);
 
     const cx = this.scene.cameras.main.centerX;
-    const cy = this.scene.cameras.main.centerY - 60;
+    const cy = bannerY;
     const bg = this.scene.add.rectangle(cx, cy, 300, 56, 0xFFD700, 0.92).setDepth(25);
-    const text = this.scene.add.text(cx, cy, '\u{1F389} DUSSEHRA RATH!\nAll Devtas Blessed!', {
+    const text = this.scene.add.text(cx, cy, '\u{1F389} DEV SABHA UTSAV!\nSabka aashirwad mila! \u{1F64F}', {
       fontSize: '15px',
       fontFamily: 'Arial Black, Arial',
       color: '#333333',

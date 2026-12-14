@@ -149,7 +149,7 @@ export const MILESTONES: Array<{ score: number; text: string }> = [
   { score: 250, text: 'Shabash, ara! \u{1F3D4}\uFE0F' },
   { score: 500, text: 'Oye hoye, badiya! \u{1F985}' },
   { score: 1000, text: 'Pahadi Pro, bhaiji! \u{1F389}' },
-  { score: 2000, text: 'Devta level! \u26A1' },
+  { score: 2000, text: 'Pahad jaisa dum! \u{1F4AA}' },
   { score: 3000, text: 'Khapp! Unstoppable! \u{1F525}' },
 ];
 
@@ -158,12 +158,16 @@ export const NEAR_MISS_THRESHOLD = 15;   // px gap to count as near-miss
 export const NEAR_MISS_COOLDOWN = 3000;  // ms between near-miss bubbles
 
 // Speech bubble text pools (Himachali slang & lingo)
+// House rule for every line here and in DEATH_CAPTIONS: a devta is only ever the
+// giver of a blessing, never the punchline, an obstacle or a prize, and never
+// compared with another. No jokes about cows as sacred, beef, or people dying in
+// bus accidents and landslides.
 export const BUBBLE_POOLS = {
   gameStart: [
     'Chal bhaiji, chal! \u{1F3D4}\uFE0F',
-    'Boom Shankar! Let\'s go!',
+    'Jai Himachal! Let\'s go!',
     'Oye, pahadon mein swagat! \u{1F64F}',
-    'Devta ki jai! \u{1F3C3}',
+    'Devta ki jai! \u{1F64F}',
     'Ara, record todna hai!',
   ],
   apple: [
@@ -175,7 +179,7 @@ export const BUBBLE_POOLS = {
   ],
   feather: [
     'Monal feather! \u{1FAB6}',
-    'State bird ki yaad!',
+    'Pahadon ki shaan!',
     'Sundara! \u2728',
   ],
   dham: [
@@ -192,7 +196,7 @@ export const BUBBLE_POOLS = {
     'Kya baat hai! \u{1F525}',
     'Shabash bhaiji! \u{1F525}',
     'Thus reh, I\'m on fire!',
-    'Boom Shankar! \u{1F4A5}',
+    'Gazab, ara! \u{1F4A5}',
   ],
   comboMax: [
     'KHAPP HO GYI! MAX! \u{1F525}',
@@ -201,7 +205,7 @@ export const BUBBLE_POOLS = {
   ],
   nearMiss: [
     'Oye! Baal baal bache!',
-    'Devta ne bacha liya! \u{1F605}',
+    'Devta ne bacha liya! \u{1F64F}',
     'Thus reh dil, thus reh!',
     'Khapp! Close one, ara!',
   ],
@@ -210,12 +214,14 @@ export const BUBBLE_POOLS = {
     'Ara, koi nahi rok sakta!',
   ],
   sprint: [
-    'Hadimba devi ki shakti! \u{1F525}',
+    'Hadimba Devi ka aashirwad! \u{1F64F}',
     'Bhaiji, speed mode ON!',
   ],
+  // No deity is named here on purpose: this power-up zaps obstacles, and a
+  // lightning-strike mechanic (or a shock joke) is no place for Bijli Mahadev's name.
   lightning: [
-    'Bijli Mahadev ka aashirwad! \u26A1',
-    'Oye, current lag gaya!',
+    'Bijli chamki, raasta saaf! \u26A1',
+    'Ab takkar se darr nahi! \u2728',
   ],
   healing: [
     'Beas nadi ka paani! \u{1F4A7}',
@@ -227,18 +233,18 @@ export const BUBBLE_POOLS = {
   ],
   zoneSpiti: [
     'Spiti Valley! Moon pe aa gaye! \u{1F319}',
-    'Boom Shankar, Spiti!',
+    'Julley, Spiti! \u{1F3D4}\uFE0F',
   ],
   death: [
-    'Oye, khapp ho gyi! \u{1F480}',
+    'Oye, khapp ho gyi! \u{1F635}',
     'Ara, phir se try kar!',
-    'Devta bhi nahi bacha paye...',
+    'Koi na, agli baar pakka!',
     'Bas bas, ek aur chance!',
   ],
   revive: [
     'Devta ne suna! Phir se! \u{1F64F}',
     'Ara, second chance!',
-    'Boom Shankar, I\'m back!',
+    'Pahadi haar nahi maante! \u{1F4AA}',
   ],
   topiReturn: [
     'Meri topi wapis! \u{1F3A9}',
@@ -266,28 +272,28 @@ export const DEATH_CAPTIONS: Record<string, string[]> = {
     'Oye! Monkey business! \u{1F435}',
   ],
   cow: [
-    'Gau mata ka aashirwad! \u{1F404}',
-    'Sacred tackle, bhaiji! \u{1F64F}',
+    'Gaay hili nahi, bhaiji! \u{1F404}',
+    'Gaay ko koi jaldi nahi, ara! \u{1F605}',
     'HP Highway Special! \u{1F42E}',
   ],
   yak: [
     'Yak attack! Khapp ho gyi! \u{1F9AC}',
     'Spiti ka yak, no mercy!',
-    'This yak had beef with you! \u{1F624}',
+    'Yak ka mood off tha, bhaiji! \u{1F624}',
   ],
   landslide: [
-    'NH-5 flashbacks! \u{1FAA8}',
+    'Road band, bhaiji! \u{1FAA8}',
     'Pahadh toot gaya, ara!',
     'Landslide season, bhaiji! \u26F0\uFE0F',
   ],
   'temple-bell': [
     'Temple bell ne baja diya! \u{1F514}',
     'Should\'ve slid, bhaiji!',
-    'Devta said duck! \u{1F64F}',
+    'Jhuk ke nikalna tha, ara!',
   ],
   'hrtc-bus': [
     'HRTC never late for you, bhaiji! \u{1F68C}',
-    'Conductor said next stop: heaven',
+    'Conductor bola: horn toh bajaya tha!',
     'Bus pass? No, this is a KO pass! \u{1F605}',
   ],
 };
@@ -297,6 +303,12 @@ export const TEXT_RESOLUTION = Math.min(window.devicePixelRatio || 1, 3);
 
 // Asset upscale factor (sprites generated at Nx for high-DPI crispness)
 export const ASSET_SCALE = 2;
+
+// Canonical public address. The apex hillrun.fun 307-redirects to www, so every
+// link the game hands out uses the www host to spare players and link-preview
+// scrapers the extra hop. SITE_DISPLAY is the short form printed on share cards.
+export const SITE_URL = 'https://www.hillrun.fun';
+export const SITE_DISPLAY = 'hillrun.fun';
 
 // Challenge system (viral sharing)
 export function getChallengeScore(): number | null {

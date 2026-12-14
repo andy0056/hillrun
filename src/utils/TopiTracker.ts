@@ -1,3 +1,5 @@
+import { storage } from './SafeStorage';
+
 // Tracks the topi (cap) dropped at the player's last death spot, so it can be
 // reclaimed on a later run. Keyed by accumulated run distance rather than score,
 // since distance is what the topi's world-position actually represents — the
@@ -12,11 +14,11 @@ export interface DroppedTopi {
 }
 
 export function saveDroppedTopi(distance: number, obstacle: string): void {
-  localStorage.setItem(DROPPED_TOPI_KEY, JSON.stringify({ distance, obstacle }));
+  storage.setItem(DROPPED_TOPI_KEY, JSON.stringify({ distance, obstacle }));
 }
 
 export function getDroppedTopi(): DroppedTopi | null {
-  const raw = localStorage.getItem(DROPPED_TOPI_KEY);
+  const raw = storage.getItem(DROPPED_TOPI_KEY);
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw);
@@ -30,5 +32,5 @@ export function getDroppedTopi(): DroppedTopi | null {
 }
 
 export function clearDroppedTopi(): void {
-  localStorage.removeItem(DROPPED_TOPI_KEY);
+  storage.removeItem(DROPPED_TOPI_KEY);
 }

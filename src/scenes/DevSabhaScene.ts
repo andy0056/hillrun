@@ -9,6 +9,7 @@ import {
   allMohrasCollected,
   getAllChallenges,
 } from '../utils/DailyChallenge';
+import { COSTUMES, DEV_SABHA_COSTUME_ID } from '../utils/CostumeManager';
 
 export class DevSabhaScene extends Phaser.Scene {
   constructor() {
@@ -88,7 +89,7 @@ export class DevSabhaScene extends Phaser.Scene {
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5);
 
-    // 12-slot mohra grid
+    // 12-slot aashirwad grid
     const collection = getMohraCollection();
     const challenges = getAllChallenges();
     const gridStartX = 22;
@@ -125,8 +126,10 @@ export class DevSabhaScene extends Phaser.Scene {
     const gridBottom = gridStartY + 3 * cellH + 10;
 
     if (allMohrasCollected()) {
+      const rewardCostume = COSTUMES.find(c => c.id === DEV_SABHA_COSTUME_ID);
+      const rewardName = rewardCostume ? rewardCostume.name : 'Dev Sabha';
       const banner = this.add.rectangle(GAME_WIDTH / 2, gridBottom + 20, GAME_WIDTH - 40, 34, 0xFFD700, 0.85);
-      const bannerText = this.add.text(GAME_WIDTH / 2, gridBottom + 20, '\u{1F451} Kullu Raja unlocked!', {
+      const bannerText = this.add.text(GAME_WIDTH / 2, gridBottom + 20, `\u{1F389} ${rewardName} costume unlocked!`, {
         fontSize: '12px',
         fontFamily: 'Arial Black, Arial',
         color: '#333333',
@@ -149,6 +152,16 @@ export class DevSabhaScene extends Phaser.Scene {
         resolution: TEXT_RESOLUTION,
       }).setOrigin(0.5);
     }
+
+    // These twelve are a small selection, not a ranking. Saying so heads off the
+    // two readings that cause offence: a "top 12", and "why is our devta missing?"
+    this.add.text(GAME_WIDTH / 2, gridBottom + 62, 'Himachal mein hazaaron devi-devta hain.\nYeh Sabha sirf ek jhalak hai. \u{1F64F}', {
+      fontSize: '10px',
+      fontFamily: 'Arial',
+      color: '#555555',
+      align: 'center',
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(0.5);
 
     this.cameras.main.fadeIn(300, 0, 0, 0);
   }

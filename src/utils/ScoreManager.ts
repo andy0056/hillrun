@@ -1,3 +1,5 @@
+import { storage } from './SafeStorage';
+
 const BEST_SCORE_KEY = 'hillrun-best';
 const BEST_DISTANCE_KEY = 'hillrun-best-distance';
 const WALLET_KEY = 'hillrun-wallet-apples';
@@ -31,12 +33,12 @@ export const ScoreManager = {
 
   // Chai Stall — persistent apple wallet (survives across runs, unlike the in-run apple count above)
   getWalletApples(): number {
-    const stored = localStorage.getItem(WALLET_KEY);
+    const stored = storage.getItem(WALLET_KEY);
     return stored ? parseInt(stored, 10) : 0;
   },
 
   saveWalletApples(n: number): void {
-    localStorage.setItem(WALLET_KEY, Math.max(0, Math.floor(n)).toString());
+    storage.setItem(WALLET_KEY, Math.max(0, Math.floor(n)).toString());
   },
 
   spendWalletApples(n: number): boolean {
@@ -49,12 +51,12 @@ export const ScoreManager = {
   },
 
   getBestScore(): number {
-    const stored = localStorage.getItem(BEST_SCORE_KEY);
+    const stored = storage.getItem(BEST_SCORE_KEY);
     return stored ? parseInt(stored, 10) : 0;
   },
 
   getBestDistance(): number {
-    const stored = localStorage.getItem(BEST_DISTANCE_KEY);
+    const stored = storage.getItem(BEST_DISTANCE_KEY);
     return stored ? parseFloat(stored) : 0;
   },
 
@@ -62,9 +64,9 @@ export const ScoreManager = {
   saveBestScore(distance?: number): void {
     const score = this.getScore();
     if (score > this.getBestScore()) {
-      localStorage.setItem(BEST_SCORE_KEY, score.toString());
+      storage.setItem(BEST_SCORE_KEY, score.toString());
       if (distance !== undefined) {
-        localStorage.setItem(BEST_DISTANCE_KEY, distance.toString());
+        storage.setItem(BEST_DISTANCE_KEY, distance.toString());
       }
     }
   },

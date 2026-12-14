@@ -1,3 +1,5 @@
+import { storage } from './SafeStorage';
+
 const STATS_KEY = 'hillrun-stats';
 const BADGES_KEY = 'hillrun-badges';
 
@@ -65,14 +67,14 @@ function defaultStats(): GameStats {
 export const BadgeManager = {
   getStats(): GameStats {
     try {
-      const raw = localStorage.getItem(STATS_KEY);
+      const raw = storage.getItem(STATS_KEY);
       if (raw) return { ...defaultStats(), ...JSON.parse(raw) };
     } catch { /* ignore */ }
     return defaultStats();
   },
 
   saveStats(stats: GameStats): void {
-    localStorage.setItem(STATS_KEY, JSON.stringify(stats));
+    storage.setItem(STATS_KEY, JSON.stringify(stats));
   },
 
   updateStat<K extends keyof GameStats>(key: K, value: GameStats[K]): void {
@@ -94,7 +96,7 @@ export const BadgeManager = {
 
   getUnlocked(): BadgeId[] {
     try {
-      const raw = localStorage.getItem(BADGES_KEY);
+      const raw = storage.getItem(BADGES_KEY);
       if (raw) return JSON.parse(raw);
     } catch { /* ignore */ }
     return [];
@@ -114,7 +116,7 @@ export const BadgeManager = {
     }
 
     if (newBadges.length > 0) {
-      localStorage.setItem(BADGES_KEY, JSON.stringify([...unlocked]));
+      storage.setItem(BADGES_KEY, JSON.stringify([...unlocked]));
     }
 
     return { newBadges, total: BADGES.length };

@@ -4,18 +4,33 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Hill Run — A Himachal Adventure</title>
-  <meta name="description" content="Hill Run — An endless runner through Himachal Pradesh. Jump over yaks, dodge landslides, collect Monal feathers and Shimla apples!">
+  <meta name="description" content="Dodge the HRTC bus, jump over yaks and beat landslides in a pahadi topi. Free Himachali endless runner: no download, plays in your browser.">
+  <link rel="canonical" href="https://www.hillrun.fun/">
   <meta name="theme-color" content="#A52A2A">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Hill Run">
   <meta property="og:title" content="Hill Run — A Himachal Adventure">
-  <meta property="og:description" content="Run through Kullu Valley, Shimla Ridge & Spiti Valley in this Himachali endless runner game!">
+  <meta property="og:description" content="HRTC bus, pahadi topi, yaks, landslides. A free Himachali endless runner: no download, plays right in your browser.">
   <meta property="og:type" content="website">
-  <meta property="og:url" content="https://hillrun.fun">
-  <meta property="og:image" content="https://hillrun.fun/og-image.svg">
+  <meta property="og:url" content="https://www.hillrun.fun/">
+  <meta property="og:site_name" content="Hill Run">
+  <meta property="og:locale" content="en_IN">
+  <!-- Raster on purpose: WhatsApp wants a PNG/JPEG under 600 KB and X does not render SVG. -->
+  <meta property="og:image" content="https://www.hillrun.fun/og-image.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Hill Run, an endless runner game on the mountain roads of Himachal Pradesh">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Hill Run — A Himachal Adventure">
-  <meta name="twitter:description" content="Run through Kullu Valley, Shimla Ridge & Spiti Valley in this Himachali endless runner!">
-  <meta name="twitter:image" content="https://hillrun.fun/og-image.svg">
+  <meta name="twitter:description" content="Pahadi topi on, HRTC bus ahead, yaks and landslides on the road. Free Himachali endless runner. No download, plays in your browser.">
+  <meta name="twitter:image" content="https://www.hillrun.fun/og-image.png">
+  <meta name="twitter:image:alt" content="Hill Run, an endless runner game on the mountain roads of Himachal Pradesh">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
   <style>
     #loading-overlay {
       position: fixed;
@@ -75,7 +90,210 @@
       font-size: 11px;
       color: rgba(255,255,255,0.7);
     }
+    /* Boot fallback: hidden until the watchdog script in <head> flags a slow or failed boot.
+       "boot-slow" keeps the progress bar (the game may still arrive); "boot-failed" replaces it. */
+    #boot-fallback {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      max-width: 280px;
+      margin-top: 18px;
+      text-align: center;
+    }
+    #loading-overlay.boot-slow #boot-fallback,
+    #loading-overlay.boot-failed #boot-fallback {
+      display: flex;
+    }
+    #loading-overlay.boot-failed #loading-bar-container,
+    #loading-overlay.boot-failed #loading-text {
+      display: none;
+    }
+    #boot-fallback-msg,
+    #loading-noscript {
+      font-size: 15px;
+      line-height: 1.4;
+      color: #fff;
+      text-shadow: 0 1px 2px rgba(0,0,0,0.4);
+    }
+    #loading-noscript {
+      max-width: 280px;
+      margin-top: 18px;
+      text-align: center;
+    }
+    #boot-reload {
+      margin-top: 16px;
+      min-height: 44px;
+      padding: 12px 36px;
+      border: 0;
+      border-radius: 22px;
+      background: linear-gradient(180deg, #FFD700, #FF8C00);
+      box-shadow: 0 3px 0 rgba(0,0,0,0.25);
+      color: #4A1A08;
+      font: bold 16px Arial, sans-serif;
+      cursor: pointer;
+    }
   </style>
+  <script>
+    // Boot watchdog. Without it a bundle that fails to load, or a boot that throws, leaves the
+    // player on "Loading..." forever. It sits in <head>, ahead of the game's script tag, so it
+    // is already listening if that script fails to download. ES5 only: it must run even on a
+    // browser too old to run the game.
+    (function () {
+      var BOOT_TIMEOUT_MS = 20000;
+      var MESSAGES = {
+        slow: 'Network slow hai, pahadon mein hota hai. Thoda ruko ya dobara try karo.',
+        error: 'Arre, game load nahi ho paya. Network check karke dobara try karo.',
+        old: 'Yeh browser thoda purana hai. Chrome ya Safari update karke dobara kholo.'
+      };
+      var WAITING = 0, SLOW = 1, FAILED = 2;
+      var FAILS_KEY = 'hillrun-boot-fails';
+      var state = WAITING;
+      var booted = false;
+      var timer = null;
+      // True once the game's own code has run and thrown: then the cached copy is suspect.
+      var codeFailed = false;
+
+      // Failed boots in a row in this tab. Survives the reload, cleared by a good boot.
+      function failCount() {
+        try { return parseInt(window.sessionStorage.getItem(FAILS_KEY) || '0', 10) || 0; } catch (e) { return 0; }
+      }
+      function setFailCount(n) {
+        try {
+          if (n) window.sessionStorage.setItem(FAILS_KEY, String(n));
+          else window.sessionStorage.removeItem(FAILS_KEY);
+        } catch (e) { /* not kept */ }
+      }
+
+      function overlay() {
+        return document.getElementById('loading-overlay');
+      }
+
+      // Boot is over once BootScene says so, or once it has started fading the overlay out.
+      function hasBooted() {
+        if (booted) return true;
+        // While the document is still being parsed the overlay may not exist yet; that is not a boot.
+        if (document.readyState === 'loading') return false;
+        var el = overlay();
+        if (!el || /(^|\s)fade-out(\s|$)/.test(el.className)) booted = true;
+        return booted;
+      }
+
+      function stopWatching() {
+        clearTimeout(timer);
+        window.removeEventListener('error', onError, true);
+        window.removeEventListener('hillrun:boot-error', onBootError);
+      }
+
+      function reload() {
+        var gone = false;
+        var go = function () {
+          if (gone) return;
+          gone = true;
+          window.location.reload();
+        };
+        // Drop the offline copy only when it is itself suspect: the game's code ran and threw,
+        // or this is the second failed boot in a row. A script that merely failed to download
+        // on a patchy connection gets a plain reload, so a good offline copy can still open.
+        // main.ts registers the service worker again on a good load.
+        if (state === FAILED && (codeFailed || failCount() >= 2)) {
+          try {
+            var sw = navigator.serviceWorker;
+            if (sw && sw.getRegistrations && window.caches) {
+              setTimeout(go, 1500); // the button must work even if this cleanup never settles
+              sw.getRegistrations().then(function (regs) {
+                return Promise.all(regs.map(function (reg) { return reg.unregister(); }));
+              }).then(function () {
+                return window.caches.keys();
+              }).then(function (names) {
+                return Promise.all(names.map(function (name) {
+                  return name.indexOf('hillrun-') === 0 ? window.caches.delete(name) : null;
+                }));
+              }).then(go, go);
+              return;
+            }
+          } catch (e) { /* fall through to a plain reload */ }
+        }
+        go();
+      }
+
+      function show(kind) {
+        if (hasBooted()) return;
+        var el = overlay();
+        var msg = document.getElementById('boot-fallback-msg');
+        var btn = document.getElementById('boot-reload');
+        if (!el) return;
+        if (msg) msg.textContent = MESSAGES[kind];
+        if (btn) btn.onclick = reload;
+        el.className = el.className.replace(/(^|\s)boot-(slow|failed)(?=\s|$)/g, '') +
+          (kind === 'slow' ? ' boot-slow' : ' boot-failed');
+      }
+
+      function fail(kind) {
+        var level = kind === 'slow' ? SLOW : FAILED;
+        if (level <= state) return;
+        if (hasBooted()) { stopWatching(); return; }
+        state = level;
+        // A slow boot may still fail outright (or finish), so only a hard failure stops the watch.
+        if (level === FAILED) {
+          stopWatching();
+          if (kind !== 'old') setFailCount(failCount() + 1);
+        }
+        if (document.readyState === 'loading') {
+          document.addEventListener('DOMContentLoaded', function () { show(kind); });
+        } else {
+          show(kind);
+        }
+      }
+
+      // True for a script URL that is the game's own code (built bundle, or Vite's dev paths).
+      function isGameScript(src) {
+        if (!src) return false;
+        var a = document.createElement('a');
+        a.href = src;
+        if (a.host !== window.location.host) return false;
+        return /^\/(assets|src|node_modules|@vite|@fs|@id)\//.test(a.pathname);
+      }
+
+      function onError(e) {
+        var t = e && e.target;
+        if (t && t !== window && t.tagName) {
+          // A resource failed to load (capture phase). Only the game's own module script
+          // counts: an ad blocker stopping the analytics script must not look like a failed boot.
+          if (t.tagName === 'SCRIPT' && t.type === 'module') fail('error');
+          return;
+        }
+        // An uncaught error. In-app browsers (Instagram, Facebook) and extensions inject
+        // their own scripts into the page, and those throw too: only an error from the
+        // game's own files means the boot failed. Unhandled promise rejections are not
+        // watched at all for the same reason; BootScene reports its own failures through
+        // 'hillrun:boot-error'.
+        if (!isGameScript(e && e.filename)) return;
+        codeFailed = true;
+        fail('error');
+      }
+      function onBootError() {
+        codeFailed = true;
+        fail('error');
+      }
+
+      function onBooted() {
+        booted = true;
+        setFailCount(0);
+        stopWatching();
+        window.removeEventListener('hillrun:booted', onBooted);
+        var el = overlay();
+        if (el) el.className = el.className.replace(/(^|\s)boot-(slow|failed)(?=\s|$)/g, '');
+      }
+
+      window.addEventListener('error', onError, true);
+      window.addEventListener('hillrun:boot-error', onBootError);
+      window.addEventListener('hillrun:booted', onBooted);
+      timer = setTimeout(function () { fail('slow'); }, BOOT_TIMEOUT_MS);
+
+      // No module-script support means the bundle will never even start: say so now, not in 20 s.
+      if (!('noModule' in document.createElement('script'))) fail('old');
+    })();
+  </script>
 </head>
 <body>
   <!-- Loading overlay (visible immediately, removed by BootScene) -->
@@ -92,6 +310,11 @@
       <div id="loading-bar"></div>
     </div>
     <div id="loading-text">Loading...</div>
+    <div id="boot-fallback" role="alert">
+      <div id="boot-fallback-msg">Network slow hai... dobara try karo.</div>
+      <button id="boot-reload" type="button">Reload</button>
+    </div>
+    <noscript><div id="loading-noscript">Hill Run ko JavaScript chahiye. Browser settings mein JavaScript on karke page reload karo.</div></noscript>
   </div>
 
   <div id="game-container"></div>

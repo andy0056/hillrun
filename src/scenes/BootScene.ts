@@ -9,7 +9,14 @@ export class BootScene extends Phaser.Scene {
   }
 
   create(): void {
-    // Generate assets in chunks with progress reporting
+    void this.boot();
+  }
+
+  /**
+   * Generates every asset, then starts the menu. Never rejects: whatever goes wrong ends in a
+   * 'hillrun:boot-error' event, which index.html turns into a Reload button.
+   */
+  private async boot(): Promise<void> {
     const bar = document.getElementById('loading-bar');
     const text = document.getElementById('loading-text');
 
@@ -18,35 +25,53 @@ export class BootScene extends Phaser.Scene {
       if (text) text.textContent = label;
     };
 
-    // Step 1: Core sprites (30%)
-    setProgress(5, 'Generating sprites...');
-    AssetGenerator.generateCoreSprites(this);
-    setProgress(30, 'Building world...');
+    // Boot now spans several browser tasks, so the scene can be stopped between two of them.
+    let stopped = false;
+    const onStop = () => { stopped = true; };
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, onStop);
+    this.events.once(Phaser.Scenes.Events.DESTROY, onStop);
 
-    // Step 2: World/backgrounds (60%)
-    AssetGenerator.generateBackgrounds(this);
-    setProgress(60, 'Adding details...');
+    // A step blocks the main thread, so the bar only repaints if the browser gets a turn first.
+    // setTimeout, not requestAnimationFrame: rAF never fires in a background tab and boot has to
+    // finish there too. A background tab also paints nothing and clamps timers to about one a
+    // second, so there we skip the wait altogether.
+    const letBrowserPaint = (): Promise<void> =>
+      document.hidden
+        ? Promise.resolve()
+        : new Promise<void>(resolve => { setTimeout(resolve, 0); });
 
-    // Step 3: Extras + particles (80%)
-    AssetGenerator.generateExtras(this);
-    setProgress(80, 'Polishing...');
+    // The progress shown while a step runs, then the step itself.
+    const steps: Array<{ pct: number; label: string; run: () => void }> = [
+      { pct: 5, label: 'Generating sprites...', run: () => AssetGenerator.generateCoreSprites(this) },
+      { pct: 30, label: 'Building world...', run: () => AssetGenerator.generateBackgrounds(this) },
+      { pct: 60, label: 'Adding details...', run: () => AssetGenerator.generateExtras(this) },
+      // Upscale for high-DPI
+      { pct: 80, label: 'Polishing...', run: () => AssetGenerator.finalizeTextures(this) },
+      { pct: 95, label: 'Almost ready...', run: () => { SoundGenerator.init(); Haptic.init(); } },
+    ];
 
-    // Step 4: Upscale for high-DPI (95%)
-    AssetGenerator.finalizeTextures(this);
-    setProgress(95, 'Almost ready...');
+    try {
+      for (const step of steps) {
+        setProgress(step.pct, step.label);
+        await letBrowserPaint();
+        if (stopped) throw new Error('BootScene was stopped before boot finished');
+        step.run();
+      }
+      setProgress(100, 'Ready!');
 
-    // Step 5: Sound + haptic init (100%)
-    SoundGenerator.init();
-    Haptic.init();
-    setProgress(100, 'Ready!');
+      this.scene.start('MenuScene');
 
-    // Remove loading overlay with fade
-    const overlay = document.getElementById('loading-overlay');
-    if (overlay) {
-      overlay.classList.add('fade-out');
-      setTimeout(() => overlay.remove(), 500);
+      // Remove loading overlay with fade
+      const overlay = document.getElementById('loading-overlay');
+      if (overlay) {
+        overlay.classList.add('fade-out');
+        setTimeout(() => overlay.remove(), 500);
+      }
+
+      window.dispatchEvent(new CustomEvent('hillrun:booted'));
+    } catch (err) {
+      console.error('[BootScene] boot failed', err);
+      window.dispatchEvent(new CustomEvent('hillrun:boot-error'));
     }
-
-    this.scene.start('MenuScene');
   }
 }

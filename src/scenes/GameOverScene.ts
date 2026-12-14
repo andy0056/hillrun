@@ -2,11 +2,18 @@ import Phaser from 'phaser';
 import { GAME_WIDTH, GAME_HEIGHT, TEXT_RESOLUTION, ASSET_SCALE, getChallengeScore, ZONE_2_THRESHOLD, ZONE_3_THRESHOLD, DEATH_CAPTIONS } from '../config';
 import { ScoreManager } from '../utils/ScoreManager';
 import { SoundGenerator } from '../utils/SoundGenerator';
-import { generateScoreCard, generateDeathMemeCard } from '../utils/ScoreCardGenerator';
+import { renderScoreCard, renderDeathMemeCard, SCORE_CARD_FILENAME, KHATAM_CARD_FILENAME } from '../utils/ScoreCardGenerator';
+import {
+  SHARE_COPY, SaveMethod, buildChallengeUrl, challengeShareText, shareChallenge, copyLink, saveImage,
+  canShareImage, isAndroid, isInAppBrowser, openInChrome,
+} from '../utils/Share';
 import { BadgeManager } from '../utils/BadgeManager';
 import { ObstacleType } from '../objects/Obstacle';
 import { Haptic } from '../utils/HapticManager';
-import { ChallengeDefinition, getDailyStreak } from '../utils/DailyChallenge';
+import { ChallengeDefinition, getDailyStreak, isDailyChallengeCompleted } from '../utils/DailyChallenge';
+import { getDroppedTopi } from '../utils/TopiTracker';
+import { CostumeManager } from '../utils/CostumeManager';
+import { EffectsManager } from '../utils/EffectsManager';
 
 // Contextual death tips with Himachali flavor
 const DEATH_TIPS: Record<string, string> = {
@@ -18,6 +25,24 @@ const DEATH_TIPS: Record<string, string> = {
   'temple-bell': 'Temple bell! Swipe down karke slide kar, bhaiji!',
   'hrtc-bus': 'Bus ka horn suna? Uske baad turant jump maar!',
 };
+
+// Taps that began during the run are ignored for this long after the screen opens.
+const INPUT_GUARD_MS = 400;
+// Longer hold when the Dev Sabha celebration plays on this screen
+const SABHA_INPUT_GUARD_MS = 1500;
+// How far (game px) a finger may wander between press and release and still count as a tap.
+const TAP_SLOP = 16;
+
+// The distance score ticks 10 points a second at the starting speed of 200 px/s,
+// i.e. one point per 20 px. Calling 20 px a metre keeps the distance printed on
+// the cards on the same scale as the score.
+const PX_PER_METRE = 20;
+
+// The Khatam card travels into family WhatsApp groups, so captions that joke
+// about a deity, a sacred cow or dying are kept off it. (The caption list
+// itself lives in config.ts.)
+const CARD_CAPTION_BLOCKLIST = /devta|gau mata|sacred|aashirwad|heaven/i;
+const CARD_CAPTION_FALLBACK = 'Pahadi road ne phir hara diya!';
 
 export class GameOverScene extends Phaser.Scene {
   constructor() {
@@ -31,11 +56,54 @@ export class GameOverScene extends Phaser.Scene {
     challengeComplete?: boolean;
     challengeProgress?: { current: number; target: number };
     challengeInfo?: ChallengeDefinition;
+    /** Run distance in px. Optional: see the topi fallback below. */
+    distance?: number;
+    /** This run completed the Dev Sabha (the twelfth daily blessing). */
+    sabhaComplete?: boolean;
   }): void {
     const tS = 1 / ASSET_SCALE;
     const score = data.score;
     const challenge = getChallengeScore();
     const deathCause = data.deathCause || 'pothole';
+
+    // Async work (card rendering, clipboard) can finish after the player has left.
+    let alive = true;
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { alive = false; });
+
+    // The Dev Sabha celebration plays here rather than in the run's last second,
+    // where the death zoom and the scene change cut it off after about a second.
+    // It is a once-ever moment, so the screen holds its buttons a little longer
+    // than usual: a reflex tap on retry must not skip it.
+    const inputGuardMs = data.sabhaComplete ? SABHA_INPUT_GUARD_MS : INPUT_GUARD_MS;
+    if (data.sabhaComplete) {
+      // Banner above the title, dancers along the foot of the screen: clear of
+      // the score, the buttons and the status line.
+      new EffectsManager(this).showRathParade({ bannerY: 62, dancersY: 598 });
+    }
+
+    // Every control on this screen acts on release, and only for a real tap:
+    // pressed on the control, released on it, hardly moved in between.
+    // - Release is what browsers accept as a user activation for navigator.share,
+    //   window.open and the clipboard. A Phaser 'pointerdown' is a DOM touchstart,
+    //   which is not one; 'pointerup' is emitted synchronously inside the DOM
+    //   touchend / mouseup handler, which is.
+    // - Tracking the press per control means one tap can never fire two controls,
+    //   and a press left over from the run cannot restart the game.
+    const openedAt = Date.now();
+    const onTap = (target: Phaser.GameObjects.GameObject, action: () => void, slop: number = TAP_SLOP): void => {
+      let pressedBy = -1;
+      target.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+        pressedBy = Date.now() - openedAt >= inputGuardMs ? pointer.id : -1;
+      });
+      target.on('pointerout', () => { pressedBy = -1; });
+      target.on('pointerup', (pointer: Phaser.Input.Pointer) => {
+        const armed = pressedBy === pointer.id;
+        pressedBy = -1;
+        // Phaser also emits pointerup for a cancelled touch.
+        if (!armed || pointer.wasCanceled || pointer.getDistance() > slop) return;
+        action();
+      });
+    };
 
     // Determine current zone name for score card
     const zoneName = score >= ZONE_3_THRESHOLD ? 'Spiti Valley' : score >= ZONE_2_THRESHOLD ? 'Shimla Ridge' : 'Kullu Valley';
@@ -47,8 +115,9 @@ export class GameOverScene extends Phaser.Scene {
     this.add.tileSprite(0, 0, GAME_WIDTH, 8, 'kullu-border').setOrigin(0, 0).setAlpha(0.7).setTileScale(tS, tS);
     this.add.tileSprite(0, GAME_HEIGHT - 8, GAME_WIDTH, 8, 'kullu-border').setOrigin(0, 0).setAlpha(0.7).setTileScale(tS, tS);
 
-    // Dead runner sprite — display at 1x size
-    this.add.sprite(GAME_WIDTH / 2 - 100, 130, 'runner-dead')
+    // Dead runner sprite — display at 1x size, clear of the title's left edge
+    const costumeDeadKey = `${CostumeManager.getTexturePrefix()}-dead`;
+    this.add.sprite(GAME_WIDTH / 2 - 144, 130, this.textures.exists(costumeDeadKey) ? costumeDeadKey : 'runner-dead')
       .setDisplaySize(32 * 1.2, 48 * 1.2).setTint(0xFF6666).setAlpha(0.8);
 
     // Game Over title
@@ -157,7 +226,7 @@ export class GameOverScene extends Phaser.Scene {
       if (chComplete) {
         const streak = getDailyStreak();
         const streakStr = streak > 1 ? ` \u{1F525}${streak} streak!` : '';
-        const chText = this.add.text(GAME_WIDTH / 2, 305, `\u{1F64F} ${chInfo.devta} is pleased!${streakStr}`, {
+        const chText = this.add.text(GAME_WIDTH / 2, 305, `\u{1F64F} ${chInfo.devta} ka aashirwad mila!${streakStr}`, {
           fontSize: '12px',
           fontFamily: 'Arial Black, Arial',
           color: '#44FF44',
@@ -171,6 +240,16 @@ export class GameOverScene extends Phaser.Scene {
           duration: 500, yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
         });
         retryOffset = 25;
+      } else if (isDailyChallengeCompleted()) {
+        // Earned in an earlier run today: nothing left to chase until tomorrow,
+        // so do not tell the player to try again.
+        this.add.text(GAME_WIDTH / 2, 305, `\u2705 Aaj ka challenge poora \u2014 kal naya!`, {
+          fontSize: '10px',
+          fontFamily: 'Arial',
+          color: '#9BE7A0',
+          resolution: TEXT_RESOLUTION,
+        }).setOrigin(0.5);
+        retryOffset = 25;
       } else if (chProgress) {
         this.add.text(GAME_WIDTH / 2, 305, `\u{1F3AF} ${chInfo.title}: ${chProgress.current}/${chProgress.target} \u2014 try again!`, {
           fontSize: '10px',
@@ -182,8 +261,8 @@ export class GameOverScene extends Phaser.Scene {
       }
     }
 
-    // Kullu divider
-    this.add.tileSprite(GAME_WIDTH / 2 - 80, 320 + retryOffset, 160, 6, 'kullu-border').setOrigin(0, 0).setAlpha(0.5).setTileScale(tS, tS);
+    // Kullu divider (sits just above the retry button, not under it)
+    this.add.tileSprite(GAME_WIDTH / 2 - 80, 310 + retryOffset, 160, 6, 'kullu-border').setOrigin(0, 0).setAlpha(0.5).setTileScale(tS, tS);
 
     // ─── TAP TO RETRY — large, prominent, pulsing ───
     this.add.rectangle(GAME_WIDTH / 2 + 2, 350 + retryOffset, 220, 54, 0x1A3D6E, 0.4);
@@ -213,8 +292,7 @@ export class GameOverScene extends Phaser.Scene {
       fontSize: '18px',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(1, 0).setInteractive({ useHandCursor: true });
-    muteBtn.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      pointer.event.stopPropagation();
+    onTap(muteBtn, () => {
       const muted = SoundGenerator.toggleMute();
       muteBtn.setText(muted ? '\u{1F507}' : '\u{1F50A}');
     });
@@ -228,132 +306,185 @@ export class GameOverScene extends Phaser.Scene {
       strokeThickness: 2,
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0, 0).setInteractive({ useHandCursor: true });
-    menuBtn.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      pointer.event.stopPropagation();
+    onTap(menuBtn, () => {
       SoundGenerator.playClick();
       this.scene.start('MenuScene');
     });
 
-    retryBtn.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      pointer.event.stopPropagation();
+    // The release only has to land on the button: a sloppy thumb must still retry.
+    onTap(retryBtn, () => {
       SoundGenerator.playClick();
       Haptic.light(15);
       this.scene.start('GameScene');
-    });
+    }, Infinity);
 
-    // ─── Share Buttons ───
-    const shareY = 400 + retryOffset;
-    const shareUrl = `https://hillrun.fun?challenge=${score}`;
-
-    // Build share message
-    let shareMessage: string;
-    if (challenge !== null && score >= challenge) {
-      shareMessage = `I beat the ${challenge}-point challenge with ${score} in Hill Run! \u{1F3D4}\uFE0F\nCan you beat me? \u{1F447}\n${shareUrl}`;
-    } else {
-      shareMessage = `I scored ${score} in Hill Run \u{1F3D4}\uFE0F \u2014 a Himachali endless runner!\nCan you beat me? \u{1F447}\n${shareUrl}`;
+    // ─── Share cards ───
+    // Run distance for the cards. GameScene does not pass it yet, but it stores
+    // the final distance with the dropped topi on every death, so read that.
+    let distancePx = data.distance;
+    if (distancePx === undefined) {
+      try {
+        distancePx = getDroppedTopi()?.distance;
+      } catch {
+        // Storage blocked: the cards simply leave the distance off.
+      }
     }
+    const distanceM = distancePx !== undefined ? distancePx / PX_PER_METRE : null;
 
-    // WhatsApp button
-    const waBtn = this.add.rectangle(GAME_WIDTH / 2 - 100, shareY, 86, 34, 0x25D366, 1)
+    const captionPool = (DEATH_CAPTIONS[deathCause] || DEATH_CAPTIONS['pothole'])
+      .filter(c => !CARD_CAPTION_BLOCKLIST.test(c));
+    const khatamCaption = captionPool.length > 0 ? Phaser.Utils.Array.GetRandom(captionPool) : CARD_CAPTION_FALLBACK;
+
+    // Both cards are rendered now, one after the other, so a tap can hand a
+    // finished PNG straight to navigator.share. Encoding inside the tap handler
+    // would outlive the user activation and the share would be refused.
+    const cards: { score: Blob | null; khatam: Blob | null } = { score: null, khatam: null };
+    let cardsSettled = false;
+    renderScoreCard(this.textures, { score, zone: zoneName, distanceM, newBest: isNewBest })
+      .then((blob) => { cards.score = blob; }, () => { /* sharing falls back to text */ })
+      // Skipped once the player has left: the next run should not pay for it.
+      .then(() => (alive ? renderDeathMemeCard(this.textures, {
+        score, zone: zoneName, obstacleKey: deathCause, caption: khatamCaption, distanceM,
+      }) : null))
+      .then((blob) => { cards.khatam = blob; }, () => { /* the button reports it */ })
+      .then(() => { cardsSettled = true; });
+
+    // ─── Share: one primary action, three small ones ───
+    const fitLabel = (label: Phaser.GameObjects.Text, maxWidth: number): void => {
+      label.setScale(1);
+      if (label.width > maxWidth) label.setScale(maxWidth / label.width);
+    };
+
+    // Primary: WhatsApp. Dark text on the light brand green, so it cannot be
+    // mistaken for the retry button above it.
+    const waY = 411 + retryOffset;
+    const waW = 240;
+    this.add.rectangle(GAME_WIDTH / 2, waY + 3, waW, 48, 0x128C7E, 1);
+    const waBtn = this.add.rectangle(GAME_WIDTH / 2, waY, waW, 48, 0x25D366, 1)
       .setInteractive({ useHandCursor: true });
-    this.add.text(GAME_WIDTH / 2 - 100, shareY, '\u{1F4AC} Share', {
-      fontSize: '12px',
+    const waLabel = this.add.text(GAME_WIDTH / 2, waY, '\u{1F4AC} WhatsApp pe challenge karo', {
+      fontSize: '14px',
       fontFamily: 'Arial Black, Arial',
-      color: '#FFFFFF',
+      fontStyle: 'bold',
+      color: '#06281F',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5).setDepth(2);
+    fitLabel(waLabel, waW - 20);
 
-    waBtn.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      pointer.event.stopPropagation();
+    const beatenChallenge = challenge !== null && score >= challenge ? challenge : null;
+    onTap(waBtn, () => {
       SoundGenerator.playClick();
-      window.open('https://wa.me/?text=' + encodeURIComponent(shareMessage), '_blank');
-    });
-
-    // Twitter/X button
-    const twBtn = this.add.rectangle(GAME_WIDTH / 2, shareY, 86, 34, 0x000000, 1)
-      .setInteractive({ useHandCursor: true });
-    this.add.text(GAME_WIDTH / 2, shareY, '\u{1D54F} Tweet', {
-      fontSize: '12px',
-      fontFamily: 'Arial Black, Arial',
-      color: '#FFFFFF',
-      resolution: TEXT_RESOLUTION,
-    }).setOrigin(0.5).setDepth(2);
-
-    twBtn.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      pointer.event.stopPropagation();
-      SoundGenerator.playClick();
-      window.open('https://twitter.com/intent/tweet?text=' + encodeURIComponent(shareMessage), '_blank');
-    });
-
-    // Copy Link button
-    const copyBtn = this.add.rectangle(GAME_WIDTH / 2 + 100, shareY, 86, 34, 0x666666, 1)
-      .setInteractive({ useHandCursor: true });
-    const copyText = this.add.text(GAME_WIDTH / 2 + 100, shareY, '\u{1F517} Copy', {
-      fontSize: '12px',
-      fontFamily: 'Arial Black, Arial',
-      color: '#FFFFFF',
-      resolution: TEXT_RESOLUTION,
-    }).setOrigin(0.5).setDepth(2);
-
-    copyBtn.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      pointer.event.stopPropagation();
-      SoundGenerator.playClick();
-      navigator.clipboard.writeText(shareUrl).then(() => {
-        copyText.setText('\u2713 Copied!');
-        this.time.delayedCall(2000, () => {
-          copyText.setText('\u{1F517} Copy');
-        });
-      }).catch(() => {
-        const ta = document.createElement('textarea');
-        ta.value = shareUrl;
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        document.body.removeChild(ta);
-        copyText.setText('\u2713 Copied!');
-        this.time.delayedCall(2000, () => {
-          copyText.setText('\u{1F517} Copy');
-        });
+      shareChallenge({
+        channel: 'whatsapp',
+        score,
+        text: (url) => challengeShareText(score, url, beatenChallenge),
+        card: cards.score ? { blob: cards.score, filename: SCORE_CARD_FILENAME } : null,
       });
     });
 
-    // ─── Save Card / Khatam Card Buttons (side by side) ───
-    const cardBtn = this.add.rectangle(GAME_WIDTH / 2 - 62, shareY + 42, 110, 32, 0x8B4513, 1)
-      .setInteractive({ useHandCursor: true });
-    this.add.text(GAME_WIDTH / 2 - 62, shareY + 42, '\u{1F4F8} Save Card', {
-      fontSize: '11px',
-      fontFamily: 'Arial Black, Arial',
-      color: '#FFFFFF',
-      resolution: TEXT_RESOLUTION,
-    }).setOrigin(0.5).setDepth(2);
+    // Secondary row
+    const rowY = 461 + retryOffset;
+    const smallButton = (x: number, text: string, color: number): Phaser.GameObjects.Rectangle => {
+      const btn = this.add.rectangle(x, rowY, 100, 34, color, 1)
+        .setInteractive({ useHandCursor: true });
+      const label = this.add.text(x, rowY, text, {
+        fontSize: '11px',
+        fontFamily: 'Arial Black, Arial',
+        fontStyle: 'bold',
+        color: '#FFFFFF',
+        resolution: TEXT_RESOLUTION,
+      }).setOrigin(0.5).setDepth(2);
+      fitLabel(label, 92);
+      return btn;
+    };
+    const saveBtn = smallButton(GAME_WIDTH / 2 - 104, '\u{1F4F8} Save card', 0x8B4513);
+    const copyBtn = smallButton(GAME_WIDTH / 2, '\u{1F517} Copy link', 0x666666);
+    const khatamBtn = smallButton(GAME_WIDTH / 2 + 104, '\u{1F605} Khatam card', 0x8B1A1A);
 
-    const khatamBtn = this.add.rectangle(GAME_WIDTH / 2 + 62, shareY + 42, 110, 32, 0x8B1A1A, 1)
-      .setInteractive({ useHandCursor: true });
-    this.add.text(GAME_WIDTH / 2 + 62, shareY + 42, '\u{1F480} Khatam Card', {
+    // One line under the row confirms copy and save.
+    const statusText = this.add.text(GAME_WIDTH / 2, 491 + retryOffset, '', {
       fontSize: '11px',
-      fontFamily: 'Arial Black, Arial',
-      color: '#FFFFFF',
+      fontFamily: 'Arial',
+      color: '#9BE7A7',
       resolution: TEXT_RESOLUTION,
-    }).setOrigin(0.5).setDepth(2);
+    }).setOrigin(0.5);
+    let statusTimer: Phaser.Time.TimerEvent | null = null;
+    const flash = (message: string, good: boolean): void => {
+      if (!alive) return;
+      statusText.setColor(good ? '#9BE7A7' : '#FFD27F');
+      statusText.setText(message);
+      fitLabel(statusText, GAME_WIDTH - 20);
+      statusTimer?.remove();
+      statusTimer = this.time.delayedCall(2600, () => statusText.setText(''));
+    };
+    const cardNotReady = (): void => {
+      flash(cardsSettled ? 'Card nahi ban paya. Link bhej do!' : 'Card ban raha hai, ek second...', false);
+    };
+    const reportSave = (how: SaveMethod): void => {
+      if (how === 'download') flash('Card save ho gaya! Downloads mein dekho', true);
+      else if (how === 'unsupported') flash('Yahan save nahi hota. Chrome mein khol ke try karo', false);
+      // 'sheet': the system sheet is its own feedback.
+    };
 
-    khatamBtn.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      pointer.event.stopPropagation();
+    onTap(saveBtn, () => {
       SoundGenerator.playClick();
-      const captions = DEATH_CAPTIONS[deathCause] || DEATH_CAPTIONS['pothole'];
-      const caption = Phaser.Utils.Array.GetRandom(captions);
-      generateDeathMemeCard(this, score, deathCause, zoneName, caption);
+      if (!cards.score) {
+        cardNotReady();
+        return;
+      }
+      reportSave(saveImage(cards.score, SCORE_CARD_FILENAME, 'save'));
     });
 
-    cardBtn.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      pointer.event.stopPropagation();
+    onTap(copyBtn, () => {
       SoundGenerator.playClick();
-      generateScoreCard(score, Math.max(best, score), zoneName);
+      copyLink(buildChallengeUrl(score, 'copy')).then((ok) => {
+        if (ok) flash('Link copy ho gaya! Ab group mein paste karo', true);
+        else flash('Copy nahi hua. Ek baar phir try karo', false);
+      });
     });
+
+    // Khatam card: shared as an image where the browser can, saved otherwise.
+    onTap(khatamBtn, () => {
+      SoundGenerator.playClick();
+      const blob = cards.khatam;
+      if (!blob) {
+        cardNotReady();
+        return;
+      }
+      if (canShareImage(blob, KHATAM_CARD_FILENAME)) {
+        shareChallenge({
+          channel: 'khatam',
+          score,
+          text: (url) => SHARE_COPY.khatam(khatamCaption, score, url),
+          card: { blob, filename: KHATAM_CARD_FILENAME },
+        });
+      } else {
+        reportSave(saveImage(blob, KHATAM_CARD_FILENAME, 'khatam'));
+      }
+    });
+
+    // Android in-app browsers (WhatsApp links opened inside Instagram, Facebook...)
+    // have no share sheet and cannot save files, so offer the way out.
+    const showChromeLink = isAndroid() && isInAppBrowser();
+    if (showChromeLink) {
+      const linkY = 510 + retryOffset;
+      const chromeLink = this.add.text(GAME_WIDTH / 2, linkY, 'Chrome mein khelo: wahan card share aur save hota hai \u2197', {
+        fontSize: '11px',
+        fontFamily: 'Arial',
+        color: '#9FD3FF',
+        resolution: TEXT_RESOLUTION,
+      }).setOrigin(0.5).setPadding(10, 5, 10, 5).setInteractive({ useHandCursor: true });
+      this.add.rectangle(GAME_WIDTH / 2, linkY + 8, chromeLink.width - 20, 1, 0x9FD3FF, 0.8);
+      onTap(chromeLink, () => {
+        SoundGenerator.playClick();
+        openInChrome();
+      });
+    }
 
     // ─── Badges ───
     const unlockedBadges = BadgeManager.getUnlocked();
     const totalBadges = BadgeManager.getTotalBadges();
-    const badgeY = shareY + 75;
+    const badgeY = (showChromeLink ? 532 : 514) + retryOffset;
 
     // New badges earned this run
     const newBadges = data.newBadges || [];
@@ -379,7 +510,7 @@ export class GameOverScene extends Phaser.Scene {
     }
 
     // Badge count
-    this.add.text(GAME_WIDTH / 2, badgeY + 20, `Badges: ${unlockedBadges.length}/${totalBadges}`, {
+    this.add.text(GAME_WIDTH / 2, badgeY + 17, `Badges: ${unlockedBadges.length}/${totalBadges}`, {
       fontSize: '10px',
       fontFamily: 'Arial',
       color: '#AAAAAA',

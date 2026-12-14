@@ -1,3 +1,5 @@
+import { storage } from './SafeStorage';
+
 const MUTE_KEY = 'hillrun-muted';
 
 class SoundGeneratorClass {
@@ -17,9 +19,46 @@ class SoundGeneratorClass {
   private currentAmbienceZone: number = -1;
   private currentAmbiencePhase: string = '';
 
+  private resumeListenersBound: boolean = false;
+
+  /** Never throws. With no usable AudioContext, ctx stays null and every method below is a no-op. */
   init(): void {
-    this.ctx = new AudioContext();
-    this._muted = localStorage.getItem(MUTE_KEY) === '1';
+    if (!this.ctx) this.ctx = this.createContext();
+    if (this.ctx) this.bindResumeListeners();
+    this._muted = storage.getItem(MUTE_KEY) === '1';
+  }
+
+  private createContext(): AudioContext | null {
+    try {
+      const Ctor = window.AudioContext
+        || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctor) return null;
+      const ctx = new Ctor();
+      // Every effect here chains connect() calls. A context whose connect() returns nothing
+      // (the prefixed-only ones in older Safari) would throw mid-run, so go silent instead.
+      if (!ctx.createGain().connect(ctx.createGain())) return null;
+      return ctx;
+    } catch (_e) {
+      return null;
+    }
+  }
+
+  /**
+   * Browsers stop the context when the player leaves the tab (sharing to WhatsApp, a call) and
+   * may only restart it inside a gesture, so try on return and again on every gesture after.
+   */
+  private bindResumeListeners(): void {
+    if (this.resumeListenersBound) return;
+    this.resumeListenersBound = true;
+    const resume = () => this.resume();
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') this.resume();
+    });
+    // Capture phase, so a handler that calls stopPropagation() cannot hide the gesture from us.
+    // touchend is in the list because on a phone the lifted finger, not the touch, unlocks audio.
+    for (const type of ['pointerdown', 'touchend', 'keydown']) {
+      window.addEventListener(type, resume, { capture: true, passive: true });
+    }
   }
 
   get muted(): boolean {
@@ -28,15 +67,22 @@ class SoundGeneratorClass {
 
   toggleMute(): boolean {
     this._muted = !this._muted;
-    localStorage.setItem(MUTE_KEY, this._muted ? '1' : '0');
+    storage.setItem(MUTE_KEY, this._muted ? '1' : '0');
     this.updateMusicVolume();
     return this._muted;
   }
 
   /** Resume AudioContext after user interaction (browser autoplay policy) */
   resume(): void {
-    if (this.ctx?.state === 'suspended') {
-      this.ctx.resume();
+    if (!this.ctx) return;
+    // Read as a string: iOS reports 'interrupted', which older TypeScript DOM typings lack.
+    const state: string = this.ctx.state;
+    if (state !== 'suspended' && state !== 'interrupted') return;
+    try {
+      // Rejects when the browser still wants a gesture; the listeners above try again.
+      this.ctx.resume().catch(() => {});
+    } catch (_e) {
+      // Same: retried on the next gesture.
     }
   }
 
@@ -416,9 +462,17 @@ class SoundGeneratorClass {
     const noteLength = 0.5; // half-second notes — flowing, not choppy
     const barLength = melody.length * noteLength; // 4.0s per phrase
 
+    // Audio-clock time of the last bar scheduled (-1 before the first).
+    let lastBarAt = -1;
+
     const playBar = () => {
       if (!this.ctx || !this.musicGain) return;
       const now = this.ctx.currentTime;
+      // This interval keeps ticking while the context is stopped (tab in the background) and its
+      // clock stands still, so every bar scheduled then would play at once on resume. The first
+      // bar is exempt: it is what starts the music the moment a locked context wakes up.
+      if (lastBarAt >= 0 && (this.ctx.state !== 'running' || now === lastBarAt)) return;
+      lastBarAt = now;
 
       // === MELODY — pure sine wave, warm and gentle ===
       melody.forEach((freq, i) => {
@@ -589,7 +643,8 @@ class SoundGeneratorClass {
 
     // Prayer bell chimes — periodic sine pulse
     this.ambienceInterval = window.setInterval(() => {
-      if (!this.ctx || !this.ambienceGain || this._muted) return;
+      // Only while the context runs: chimes scheduled on a stopped clock would all ring at once on resume.
+      if (!this.ctx || !this.ambienceGain || this._muted || this.ctx.state !== 'running') return;
       const now = this.ctx.currentTime;
       const bell = this.ctx.createOscillator();
       const bg = this.ctx.createGain();

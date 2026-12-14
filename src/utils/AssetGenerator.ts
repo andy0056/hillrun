@@ -1,10 +1,134 @@
 import Phaser from 'phaser';
 import { GAME_WIDTH, GAME_HEIGHT, ASSET_SCALE } from '../config';
+import { CostumeManager, CostumeId } from './CostumeManager';
 
 // ─── Vibrant Pixel Art Style ───
 // Every sprite uses: outline → fill → shadow → highlight → detail
 // Colors are saturated and vivid. Dark outlines (0x1A1A2E) on all gameplay sprites.
 const OL = 0x1A1A2E; // outline color (dark navy-black)
+
+// ─── Runner outfits ───
+// One drawing routine serves every outfit. A costume only swaps colours and switches a few
+// accessories on. It never moves geometry or resizes the canvas: collision bodies derive
+// from texture size, so every frame of every costume must stay 32x48 like the default.
+const RUNNER_W = 32;
+const RUNNER_H = 48;
+/** An outfit is one texture per suffix, keyed texture prefix + suffix. '' is the bare standing frame. */
+const RUNNER_FRAME_SUFFIXES = ['', '-run-0', '-run-1', '-run-2', '-jump', '-dead', '-slide'];
+const SKIN = 0xE8B888;
+const SKIN_LIGHT = 0xF5CC9E;
+
+type LegRects = Array<[number, number, number, number]>;
+
+interface RunnerSpec {
+  /** Coat strips, hem to shoulder: shade, mid, light */
+  coat: [number, number, number];
+  /** Shadow strip down the coat's right edge */
+  coatShade: number;
+  /** Waistband: base, top highlight */
+  sash: [number, number];
+  /** Stitch colours repeated along the waistband */
+  sashThread: number[];
+  /** Woven hem border: base and its two stitch colours. Omit for a plain hem */
+  hem?: [number, number, number];
+  /** Cap: shade, mid, light */
+  cap: [number, number, number];
+  /** Cap band: base, top highlight */
+  capBand: [number, number];
+  /** The default's slide frame has always used a brighter band base than its upright frames */
+  capBandCrouched?: number;
+  /** Stitch colours repeated along a round cap's band */
+  capThread?: number[];
+  legs: [number, number];
+  shoes: [number, number];
+  /** Flat-topped pahari cap instead of the peaked topi */
+  roundCap?: boolean;
+  /** Flower tucked into a round cap's band */
+  capFlower?: boolean;
+  /** Draw the waistband as a thick wound rope (uses the sash colours) */
+  rope?: boolean;
+  /** Shawl end over the shoulder: base and two motif colours */
+  shawl?: [number, number, number];
+  /** Walking staff: wood, highlight */
+  staff?: [number, number];
+  /** Fur cuff colour: turns the legs into tall boots */
+  bootCuff?: number;
+}
+
+const RUNNER_DEFAULT: RunnerSpec = {
+  coat: [0x1E4A8C, 0x2B5EA7, 0x3B7CD4],
+  coatShade: 0x153A6C,
+  sash: [0x8B0000, 0xAA2222],
+  sashThread: [0xFFD700],
+  hem: [0x228B22, 0xFFD700, 0xCC2222],
+  cap: [0x8B1A1A, 0xD43B3B, 0xE84848],
+  capBand: [0xCC9900, 0xFFEE44],
+  capBandCrouched: 0xFFD700,
+  legs: [0x2A1F18, 0x4A3828],
+  shoes: [0x6B4422, 0x8B5A30],
+};
+
+// Typed by costume id, so adding a costume without artwork fails the type check.
+const COSTUME_SPECS: Record<Exclude<CostumeId, 'default'>, RunnerSpec> = {
+  // Round grey woollen cap with the green velvet band, grey-white woollen coat, patterned shawl
+  kinnauri: {
+    coat: [0x9A9AA4, 0xBABAC3, 0xDADAE0],
+    coatShade: 0x7C7C87,
+    sash: [0x7A2338, 0xA03450],
+    sashThread: [],
+    hem: [0x8E2B2B, 0x2E9E4F, 0xF2C230],
+    cap: [0x6C6C76, 0x90909A, 0xB4B4BE],
+    capBand: [0x1B7A3C, 0x38A85C],
+    legs: [0x4A4A52, 0x6A6A74],
+    shoes: [0x3B2A1E, 0x5A4030],
+    roundCap: true,
+    shawl: [0xB03030, 0x2E9E4F, 0xF2C230],
+  },
+  // White woollen chola, black dora wound at the waist, peaked woollen cap, shepherd's staff
+  gaddi: {
+    coat: [0xC8BFA8, 0xE2DAC6, 0xF4EEDF],
+    coatShade: 0xA89F88,
+    sash: [0x1C1C20, 0x4A4A54],
+    sashThread: [],
+    cap: [0xB5AB92, 0xDDD4BE, 0xF2ECDC],
+    capBand: [0x8E2424, 0xC03A3A],
+    legs: [0x5C5346, 0x7C7160],
+    shoes: [0x4A3422, 0x6B4A30],
+    rope: true,
+    staff: [0x6B4A2A, 0x94703F],
+  },
+  // Long maroon-brown woollen gown, fur-trimmed cap, warm boots
+  lahauli: {
+    coat: [0x5A2222, 0x762E2E, 0x923C3C],
+    coatShade: 0x431818,
+    sash: [0xB8862B, 0xDDAE4A],
+    sashThread: [],
+    hem: [0x3C1414, 0xB8862B, 0x3C1414],
+    cap: [0x4E2A20, 0x6E3C2E, 0x8C5040],
+    capBand: [0xCDBB98, 0xEFE5CE],
+    capThread: [0x9C8A66],
+    legs: [0x7A5A3A, 0x9C7850],
+    shoes: [0x3E2A1A, 0x5C4028],
+    roundCap: true,
+    bootCuff: 0xE6DCC4,
+  },
+  // Festive Kullvi dress: white chola, Kullu-pattern sash, Kullu topi with a flower
+  nati: {
+    coat: [0xCBD2E0, 0xE8ECF4, 0xFFFFFF],
+    coatShade: 0xAAB3C6,
+    sash: [0xC62828, 0xE84C3D],
+    sashThread: [0xFFD700, 0x2E9E4F, 0xFFFFFF, 0x2B5EA7],
+    hem: [0xC62828, 0xFFD700, 0x2E9E4F],
+    cap: [0x55555F, 0x777782, 0x9999A4],
+    capBand: [0xB71C1C, 0xE53935],
+    capThread: [0xFFD700, 0x2E9E4F, 0xFFFFFF],
+    legs: [0xC3C9D6, 0xEEF1F7],
+    shoes: [0x6B4422, 0x8B5A30],
+    roundCap: true,
+    capFlower: true,
+  },
+};
+const COSTUME_IDS = Object.keys(COSTUME_SPECS) as Array<Exclude<CostumeId, 'default'>>;
 
 export class AssetGenerator {
   private static gfx(scene: Phaser.Scene): Phaser.GameObjects.Graphics {
@@ -19,9 +143,7 @@ export class AssetGenerator {
   }
 
   static generateCoreSprites(scene: Phaser.Scene): void {
-    this.generateRunner(scene);
-    this.generateRunnerFrames(scene);
-    this.generateRunnerSlide(scene);
+    this.generateRunners(scene);
     this.generateTopi(scene);
     this.generateCairn(scene);
     this.generateGround(scene);
@@ -86,6 +208,8 @@ export class AssetGenerator {
       'kullu-border', 'nati-dancer-0', 'nati-dancer-1',
       'ground', 'ground-shimla', 'ground-spiti',
       'particle-dust', 'particle-sparkle',
+      // Costume runners get the same treatment as the default runner frames above
+      ...COSTUME_IDS.flatMap(id => RUNNER_FRAME_SUFFIXES.map(suffix => CostumeManager.getTexturePrefix(id) + suffix)),
     ];
     for (const key of keys) {
       const tex = scene.textures.get(key);
@@ -97,7 +221,9 @@ export class AssetGenerator {
       const upCanvas = document.createElement('canvas');
       upCanvas.width = origW * S;
       upCanvas.height = origH * S;
-      const ctx = upCanvas.getContext('2d')!;
+      // addCanvas() reads the whole canvas back (CanvasTexture keeps its ImageData). Without
+      // willReadFrequently that is a GPU readback per texture, which was most of boot time.
+      const ctx = upCanvas.getContext('2d', { willReadFrequently: true })!;
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(srcCanvas, 0, 0, origW * S, origH * S);
       scene.textures.remove(key);
@@ -109,6 +235,17 @@ export class AssetGenerator {
   // TIER 1: PLAYER SPRITES
   // ═══════════════════════════════════════════
 
+  /** The default runner, then one full frame set per costume under that costume's texture prefix */
+  private static generateRunners(scene: Phaser.Scene): void {
+    this.generateRunner(scene);
+    this.generateRunnerSet(scene, CostumeManager.getTexturePrefix('default'), RUNNER_DEFAULT, false);
+    for (const id of COSTUME_IDS) {
+      this.generateRunnerSet(scene, CostumeManager.getTexturePrefix(id), COSTUME_SPECS[id], true);
+    }
+  }
+
+  // The bare 'runner' key is an older, plainer standing frame that no scene shows.
+  // It is left exactly as it was so the default set stays pixel-identical.
   private static generateRunner(scene: Phaser.Scene): void {
     const g = this.gfx(scene);
     // Outline body
@@ -163,50 +300,151 @@ export class AssetGenerator {
     g.destroy();
   }
 
-  private static drawRunnerBody(g: Phaser.GameObjects.Graphics, eyeStyle: 'normal' | 'x' = 'normal'): void {
+  /**
+   * Draws every frame of one outfit: `prefix` + each of RUNNER_FRAME_SUFFIXES.
+   * `standingFrame` adds the bare `prefix` key, which the default gets from generateRunner.
+   */
+  private static generateRunnerSet(scene: Phaser.Scene, prefix: string, spec: RunnerSpec, standingFrame: boolean): void {
+    const frame = (suffix: string, draw: (g: Phaser.GameObjects.Graphics) => void) => {
+      const g = this.gfx(scene);
+      draw(g);
+      g.generateTexture(prefix + suffix, RUNNER_W, RUNNER_H);
+      g.destroy();
+    };
+    const standing: LegRects = [[8, 40, 7, 8], [17, 40, 7, 8]];
+
+    if (standingFrame) {
+      frame('', g => {
+        this.drawRunnerBody(g, spec);
+        this.drawRunnerLegs(g, spec, standing);
+      });
+    }
+
+    // Frame 0
+    frame('-run-0', g => {
+      this.drawRunnerBody(g, spec);
+      this.drawRunnerLegs(g, spec, [[5, 40, 7, 8], [20, 38, 7, 10]]);
+    });
+
+    // Frame 1
+    frame('-run-1', g => {
+      this.drawRunnerBody(g, spec);
+      this.drawRunnerLegs(g, spec, standing);
+    });
+
+    // Frame 2
+    frame('-run-2', g => {
+      this.drawRunnerBody(g, spec);
+      this.drawRunnerLegs(g, spec, [[5, 38, 7, 10], [20, 40, 7, 8]]);
+    });
+
+    // Jump frame
+    frame('-jump', g => {
+      this.drawRunnerBody(g, spec);
+      // Arms raised — outlined
+      g.fillStyle(OL);
+      g.fillRect(1, 9, 7, 6); g.fillRect(24, 9, 7, 6);
+      g.fillStyle(SKIN);
+      g.fillRect(2, 10, 5, 4); g.fillRect(25, 10, 5, 4);
+      g.fillStyle(SKIN_LIGHT);
+      g.fillRect(2, 10, 5, 2); g.fillRect(25, 10, 5, 2);
+      this.drawRunnerLegs(g, spec, [[9, 40, 6, 6], [17, 40, 6, 6]]);
+    });
+
+    // Dead frame
+    frame('-dead', g => {
+      this.drawRunnerBody(g, spec, 'x');
+      this.drawRunnerLegs(g, spec, standing);
+    });
+
+    // Slide frame
+    frame('-slide', g => this.drawRunnerSlide(g, spec));
+  }
+
+  /** 1px stitches on every third pixel of a row, cycling through the given colours */
+  private static stitchRow(g: Phaser.GameObjects.Graphics, colours: number[], fromX: number, toX: number, y: number): void {
+    if (colours.length === 0) return;
+    for (let x = fromX, i = 0; x < toX; x += 3, i++) {
+      g.fillStyle(colours[i % colours.length]);
+      g.fillRect(x, y, 1, 1);
+    }
+  }
+
+  private static drawRunnerBody(g: Phaser.GameObjects.Graphics, spec: RunnerSpec, eyeStyle: 'normal' | 'x' = 'normal'): void {
+    if (spec.staff) {
+      // Carried on the trailing (left) side so it does not poke ahead of the body toward obstacles
+      g.fillStyle(OL);
+      g.fillRect(1, 5, 4, 43);
+      g.fillStyle(spec.staff[0]);
+      g.fillRect(2, 6, 2, 42);
+      g.fillStyle(spec.staff[1]);
+      g.fillRect(2, 6, 1, 42);
+    }
     // Body outline
     g.fillStyle(OL);
     g.fillRect(5, 15, 22, 26);
-    // Kurta gradient (dark bottom → light top)
-    g.fillStyle(0x1E4A8C);
+    // Coat gradient (dark bottom → light top)
+    g.fillStyle(spec.coat[0]);
     g.fillRect(6, 16, 20, 24);
-    g.fillStyle(0x2B5EA7);
+    g.fillStyle(spec.coat[1]);
     g.fillRect(6, 16, 20, 16);
-    g.fillStyle(0x3B7CD4);
+    g.fillStyle(spec.coat[2]);
     g.fillRect(6, 16, 20, 8);
     // Right edge shadow
-    g.fillStyle(0x153A6C);
+    g.fillStyle(spec.coatShade);
     g.fillRect(24, 16, 2, 24);
     // V-neckline
-    g.fillStyle(0xE8B888);
+    g.fillStyle(SKIN);
     g.fillTriangle(12, 16, 16, 20, 20, 16);
-    // Waist sash
-    g.fillStyle(OL);
-    g.fillRect(5, 27, 22, 5);
-    g.fillStyle(0x8B0000);
-    g.fillRect(6, 28, 20, 3);
-    g.fillStyle(0xAA2222);
-    g.fillRect(6, 28, 20, 1);
-    // Gold thread on sash
-    g.fillStyle(0xFFD700);
-    for (let x = 7; x < 25; x += 3) g.fillRect(x, 29, 1, 1);
-    // Kullu border at hem
-    g.fillStyle(OL);
-    g.fillRect(5, 36, 22, 4);
-    g.fillStyle(0x228B22);
-    g.fillRect(6, 37, 20, 2);
-    g.fillStyle(0xFFD700);
-    for (let x = 7; x < 25; x += 3) { g.fillRect(x, 37, 1, 1); g.fillRect(x + 1, 38, 1, 1); }
-    g.fillStyle(0xCC2222);
-    for (let x = 8; x < 25; x += 3) g.fillRect(x, 37, 1, 1);
+    if (spec.rope) {
+      // Rope belt: wound round the waist many times, so it sits deeper than a cloth sash
+      g.fillStyle(OL);
+      g.fillRect(5, 25, 22, 8);
+      g.fillStyle(spec.sash[0]);
+      g.fillRect(6, 26, 20, 6);
+      g.fillStyle(spec.sash[1]);
+      for (let y = 26; y < 32; y += 2) g.fillRect(6, y, 20, 1);
+    } else {
+      // Waist sash
+      g.fillStyle(OL);
+      g.fillRect(5, 27, 22, 5);
+      g.fillStyle(spec.sash[0]);
+      g.fillRect(6, 28, 20, 3);
+      g.fillStyle(spec.sash[1]);
+      g.fillRect(6, 28, 20, 1);
+      // Thread on sash
+      this.stitchRow(g, spec.sashThread, 7, 25, 29);
+    }
+    if (spec.shawl) {
+      // Shawl end hanging from the shoulder, woven motifs down its length
+      g.fillStyle(OL);
+      g.fillRect(5, 16, 6, 20);
+      g.fillStyle(spec.shawl[0]);
+      g.fillRect(6, 16, 4, 19);
+      for (let y = 21, i = 0; y < 34; y += 2, i++) {
+        g.fillStyle(spec.shawl[1 + (i % 2)]);
+        g.fillRect(7, y, 2, 1);
+      }
+    }
+    if (spec.hem) {
+      // Woven border at hem
+      g.fillStyle(OL);
+      g.fillRect(5, 36, 22, 4);
+      g.fillStyle(spec.hem[0]);
+      g.fillRect(6, 37, 20, 2);
+      g.fillStyle(spec.hem[1]);
+      for (let x = 7; x < 25; x += 3) { g.fillRect(x, 37, 1, 1); g.fillRect(x + 1, 38, 1, 1); }
+      g.fillStyle(spec.hem[2]);
+      for (let x = 8; x < 25; x += 3) g.fillRect(x, 37, 1, 1);
+    }
     // Head outline
     g.fillStyle(OL);
     g.fillCircle(16, 12, 10);
     // Head
-    g.fillStyle(0xE8B888);
+    g.fillStyle(SKIN);
     g.fillCircle(16, 12, 9);
     // Forehead highlight
-    g.fillStyle(0xF5CC9E);
+    g.fillStyle(SKIN_LIGHT);
     g.fillCircle(16, 9, 5);
     // Rosy cheeks
     g.fillStyle(0xE8A0A0);
@@ -214,22 +452,7 @@ export class AssetGenerator {
     // Eyebrows
     g.fillStyle(0x3B2010);
     g.fillRect(11, 8, 4, 1); g.fillRect(17, 8, 4, 1);
-    // Topi outline
-    g.fillStyle(OL);
-    g.fillTriangle(6, 13, 16, -1, 26, 13);
-    // Topi gradient
-    g.fillStyle(0x8B1A1A);
-    g.fillTriangle(7, 12, 16, 0, 25, 12);
-    g.fillStyle(0xD43B3B);
-    g.fillTriangle(10, 12, 16, 3, 16, 12);
-    // Topi highlight edge
-    g.fillStyle(0xE84848);
-    g.fillTriangle(12, 12, 16, 5, 16, 12);
-    // Gold band
-    g.fillStyle(0xCC9900);
-    g.fillRect(8, 10, 16, 2);
-    g.fillStyle(0xFFEE44);
-    g.fillRect(8, 10, 16, 1);
+    this.drawRunnerCap(g, spec, false);
     // Eyes
     if (eyeStyle === 'normal') {
       // White sclera
@@ -258,115 +481,157 @@ export class AssetGenerator {
     }
   }
 
-  private static generateRunnerFrames(scene: Phaser.Scene): void {
-    const drawLegs = (g: Phaser.GameObjects.Graphics, positions: Array<[number, number, number, number]>) => {
-      // Outline
+  /** `crouched` is the slide frame, where the head sits lower and smaller */
+  private static drawRunnerCap(g: Phaser.GameObjects.Graphics, spec: RunnerSpec, crouched: boolean): void {
+    if (spec.roundCap) {
+      // Flat-topped pahari cap: wool crown above a turned-up band
+      const [left, top, width, crownH, bandH] = crouched ? [9, 17, 14, 3, 2] : [7, 0, 18, 4, 3];
+      const bandY = top + crownH + 1;
       g.fillStyle(OL);
-      positions.forEach(([x, y, w, h]) => g.fillRect(x - 1, y - 1, w + 2, h + 2));
-      // Dark leg
-      g.fillStyle(0x2A1F18);
-      positions.forEach(([x, y, w, h]) => g.fillRect(x, y, w, h));
-      // Leg highlight (left side)
-      g.fillStyle(0x4A3828);
-      positions.forEach(([x, y, w, h]) => g.fillRect(x, y, 3, h - 2));
-      // Jutti with curled toe
+      g.fillRect(left, top, width, crownH + 2);
+      g.fillRect(left - 1, top + crownH, width + 2, bandH + 2);
+      g.fillStyle(spec.cap[1]);
+      g.fillRect(left + 1, top + 1, width - 2, crownH);
+      g.fillStyle(spec.cap[0]);
+      g.fillRect(left + width - 4, top + 1, 3, crownH);
+      g.fillStyle(spec.cap[2]);
+      g.fillRect(left + 1, top + 1, width - 5, 1);
+      g.fillStyle(spec.capBand[0]);
+      g.fillRect(left, bandY, width, bandH);
+      g.fillStyle(spec.capBand[1]);
+      g.fillRect(left, bandY, width, 1);
+      this.stitchRow(g, spec.capThread ?? [], left + 2, left + width - 1, bandY + 1);
+      if (spec.capFlower) {
+        // A marigold tucked into the band
+        const fx = left + width - 6;
+        const fy = top + crownH - 1;
+        g.fillStyle(0xFF8F00);
+        g.fillRect(fx + 1, fy, 1, 3); g.fillRect(fx, fy + 1, 3, 1);
+        g.fillStyle(0xFFE04A);
+        g.fillRect(fx + 1, fy + 1, 1, 1);
+      }
+      return;
+    }
+    if (crouched) {
+      // Topi
       g.fillStyle(OL);
-      positions.forEach(([x, y, w, h]) => g.fillRect(x - 1, y + h - 3, w + 3, 4));
-      g.fillStyle(0x6B4422);
-      positions.forEach(([x, y, w, h]) => g.fillRect(x, y + h - 2, w + 1, 2));
-      g.fillStyle(0x8B5A30);
-      positions.forEach(([x, y, w, h]) => g.fillRect(x, y + h - 2, w, 1));
-    };
-
-    // Frame 0
-    const g0 = this.gfx(scene);
-    this.drawRunnerBody(g0);
-    drawLegs(g0, [[5, 40, 7, 8], [20, 38, 7, 10]]);
-    g0.generateTexture('runner-run-0', 32, 48);
-    g0.destroy();
-
-    // Frame 1
-    const g1 = this.gfx(scene);
-    this.drawRunnerBody(g1);
-    drawLegs(g1, [[8, 40, 7, 8], [17, 40, 7, 8]]);
-    g1.generateTexture('runner-run-1', 32, 48);
-    g1.destroy();
-
-    // Frame 2
-    const g2 = this.gfx(scene);
-    this.drawRunnerBody(g2);
-    drawLegs(g2, [[5, 38, 7, 10], [20, 40, 7, 8]]);
-    g2.generateTexture('runner-run-2', 32, 48);
-    g2.destroy();
-
-    // Jump frame
-    const gj = this.gfx(scene);
-    this.drawRunnerBody(gj);
-    // Arms raised — outlined
-    gj.fillStyle(OL);
-    gj.fillRect(1, 9, 7, 6); gj.fillRect(24, 9, 7, 6);
-    gj.fillStyle(0xE8B888);
-    gj.fillRect(2, 10, 5, 4); gj.fillRect(25, 10, 5, 4);
-    gj.fillStyle(0xF5CC9E);
-    gj.fillRect(2, 10, 5, 2); gj.fillRect(25, 10, 5, 2);
-    drawLegs(gj, [[9, 40, 6, 6], [17, 40, 6, 6]]);
-    gj.generateTexture('runner-jump', 32, 48);
-    gj.destroy();
-
-    // Dead frame
-    const gd = this.gfx(scene);
-    this.drawRunnerBody(gd, 'x');
-    drawLegs(gd, [[8, 40, 7, 8], [17, 40, 7, 8]]);
-    gd.generateTexture('runner-dead', 32, 48);
-    gd.destroy();
+      g.fillTriangle(8, 28, 16, 18, 24, 28);
+      g.fillStyle(spec.cap[0]);
+      g.fillTriangle(9, 27, 16, 19, 23, 27);
+      g.fillStyle(spec.cap[1]);
+      g.fillTriangle(12, 27, 16, 21, 16, 27);
+      g.fillStyle(spec.capBandCrouched ?? spec.capBand[0]);
+      g.fillRect(10, 25, 12, 2);
+      g.fillStyle(spec.capBand[1]);
+      g.fillRect(10, 25, 12, 1);
+      return;
+    }
+    // Topi outline
+    g.fillStyle(OL);
+    g.fillTriangle(6, 13, 16, -1, 26, 13);
+    // Topi gradient
+    g.fillStyle(spec.cap[0]);
+    g.fillTriangle(7, 12, 16, 0, 25, 12);
+    g.fillStyle(spec.cap[1]);
+    g.fillTriangle(10, 12, 16, 3, 16, 12);
+    // Topi highlight edge
+    g.fillStyle(spec.cap[2]);
+    g.fillTriangle(12, 12, 16, 5, 16, 12);
+    // Band
+    g.fillStyle(spec.capBand[0]);
+    g.fillRect(8, 10, 16, 2);
+    g.fillStyle(spec.capBand[1]);
+    g.fillRect(8, 10, 16, 1);
   }
 
-  private static generateRunnerSlide(scene: Phaser.Scene): void {
-    const g = this.gfx(scene);
+  private static drawRunnerLegs(g: Phaser.GameObjects.Graphics, spec: RunnerSpec, positions: LegRects): void {
+    // Outline
+    g.fillStyle(OL);
+    positions.forEach(([x, y, w, h]) => g.fillRect(x - 1, y - 1, w + 2, h + 2));
+    // Dark leg
+    g.fillStyle(spec.legs[0]);
+    positions.forEach(([x, y, w, h]) => g.fillRect(x, y, w, h));
+    // Leg highlight (left side)
+    g.fillStyle(spec.legs[1]);
+    positions.forEach(([x, y, w, h]) => g.fillRect(x, y, 3, h - 2));
+    if (spec.bootCuff !== undefined) {
+      // Fur cuff turns the leg into a tall boot
+      g.fillStyle(spec.bootCuff);
+      positions.forEach(([x, y, w]) => g.fillRect(x, y, w, 2));
+    }
+    // Jutti with curled toe
+    g.fillStyle(OL);
+    positions.forEach(([x, y, w, h]) => g.fillRect(x - 1, y + h - 3, w + 3, 4));
+    g.fillStyle(spec.shoes[0]);
+    positions.forEach(([x, y, w, h]) => g.fillRect(x, y + h - 2, w + 1, 2));
+    g.fillStyle(spec.shoes[1]);
+    positions.forEach(([x, y, w, h]) => g.fillRect(x, y + h - 2, w, 1));
+  }
+
+  private static drawRunnerSlide(g: Phaser.GameObjects.Graphics, spec: RunnerSpec): void {
+    if (spec.staff) {
+      g.fillStyle(OL);
+      g.fillRect(1, 19, 4, 29);
+      g.fillStyle(spec.staff[0]);
+      g.fillRect(2, 20, 2, 28);
+      g.fillStyle(spec.staff[1]);
+      g.fillRect(2, 20, 1, 28);
+    }
     // Body outline
     g.fillStyle(OL);
     g.fillRect(3, 29, 26, 14);
-    // Kurta crouched — gradient
-    g.fillStyle(0x1E4A8C);
+    // Coat crouched — gradient
+    g.fillStyle(spec.coat[0]);
     g.fillRect(4, 30, 24, 12);
-    g.fillStyle(0x2B5EA7);
+    g.fillStyle(spec.coat[1]);
     g.fillRect(4, 30, 24, 8);
-    g.fillStyle(0x3B7CD4);
+    g.fillStyle(spec.coat[2]);
     g.fillRect(4, 30, 24, 4);
     // V-neckline
-    g.fillStyle(0xE8B888);
+    g.fillStyle(SKIN);
     g.fillTriangle(10, 30, 16, 33, 22, 30);
-    // Sash
-    g.fillStyle(OL);
-    g.fillRect(3, 35, 26, 4);
-    g.fillStyle(0x8B0000);
-    g.fillRect(4, 36, 24, 2);
-    g.fillStyle(0xAA2222);
-    g.fillRect(4, 36, 24, 1);
-    // Kullu border
-    g.fillStyle(0x228B22);
-    g.fillRect(4, 40, 24, 2);
-    g.fillStyle(0xFFD700);
-    for (let x = 6; x < 26; x += 3) g.fillRect(x, 40, 1, 1);
+    if (spec.rope) {
+      g.fillStyle(OL);
+      g.fillRect(3, 34, 26, 5);
+      g.fillStyle(spec.sash[0]);
+      g.fillRect(4, 35, 24, 3);
+      g.fillStyle(spec.sash[1]);
+      g.fillRect(4, 35, 24, 1); g.fillRect(4, 37, 24, 1);
+    } else {
+      // Sash
+      g.fillStyle(OL);
+      g.fillRect(3, 35, 26, 4);
+      g.fillStyle(spec.sash[0]);
+      g.fillRect(4, 36, 24, 2);
+      g.fillStyle(spec.sash[1]);
+      g.fillRect(4, 36, 24, 1);
+    }
+    if (spec.shawl) {
+      g.fillStyle(OL);
+      g.fillRect(3, 30, 6, 11);
+      g.fillStyle(spec.shawl[0]);
+      g.fillRect(4, 30, 4, 10);
+      for (let y = 31, i = 0; y < 39; y += 2, i++) {
+        g.fillStyle(spec.shawl[1 + (i % 2)]);
+        g.fillRect(5, y, 2, 1);
+      }
+    }
+    if (spec.hem) {
+      // Woven border
+      g.fillStyle(spec.hem[0]);
+      g.fillRect(4, 40, 24, 2);
+      g.fillStyle(spec.hem[1]);
+      for (let x = 6; x < 26; x += 3) g.fillRect(x, 40, 1, 1);
+    }
     // Head outline
     g.fillStyle(OL);
     g.fillCircle(16, 27, 8);
     // Head
-    g.fillStyle(0xE8B888);
+    g.fillStyle(SKIN);
     g.fillCircle(16, 27, 7);
-    g.fillStyle(0xF5CC9E);
+    g.fillStyle(SKIN_LIGHT);
     g.fillCircle(16, 25, 4);
-    // Topi
-    g.fillStyle(OL);
-    g.fillTriangle(8, 28, 16, 18, 24, 28);
-    g.fillStyle(0x8B1A1A);
-    g.fillTriangle(9, 27, 16, 19, 23, 27);
-    g.fillStyle(0xD43B3B);
-    g.fillTriangle(12, 27, 16, 21, 16, 27);
-    g.fillStyle(0xFFD700);
-    g.fillRect(10, 25, 12, 2);
-    g.fillStyle(0xFFEE44);
-    g.fillRect(10, 25, 12, 1);
+    this.drawRunnerCap(g, spec, true);
     // Eyes
     g.fillStyle(0xFFFFFF);
     g.fillCircle(13, 26, 2); g.fillCircle(19, 26, 2);
@@ -377,19 +642,17 @@ export class AssetGenerator {
     // Legs extended — outlined
     g.fillStyle(OL);
     g.fillRect(1, 41, 16, 7); g.fillRect(17, 41, 12, 7);
-    g.fillStyle(0x2A1F18);
+    g.fillStyle(spec.legs[0]);
     g.fillRect(2, 42, 14, 5); g.fillRect(18, 42, 10, 5);
-    g.fillStyle(0x4A3828);
+    g.fillStyle(spec.legs[1]);
     g.fillRect(2, 42, 14, 2); g.fillRect(18, 42, 10, 2);
     // Jutti
     g.fillStyle(OL);
     g.fillRect(0, 44, 7, 4); g.fillRect(23, 44, 6, 4);
-    g.fillStyle(0x6B4422);
+    g.fillStyle(spec.shoes[0]);
     g.fillRect(1, 45, 5, 2); g.fillRect(24, 45, 4, 2);
-    g.fillStyle(0x8B5A30);
+    g.fillStyle(spec.shoes[1]);
     g.fillRect(1, 45, 5, 1); g.fillRect(24, 45, 4, 1);
-    g.generateTexture('runner-slide', 32, 48);
-    g.destroy();
   }
 
   /** Standalone topi (cap) — extracted from generateRunner's head decoration, for Topi Vaapsi */
