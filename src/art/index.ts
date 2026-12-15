@@ -1,4 +1,4 @@
-import type { ArtSpec } from './ArtKit';
+import { renderArt, type ArtSpec } from './ArtKit';
 import { runnerArt } from './runnerArt';
 import { hazardArt } from './hazardArt';
 import { pickupArt } from './pickupArt';
@@ -15,4 +15,17 @@ export const ART_GROUPS: ArtGroup[] = [
 
 export function allArt(): ArtSpec[] {
   return ART_GROUPS.flatMap(g => g.specs());
+}
+
+let specsByKey: Map<string, ArtSpec> | null = null;
+
+/**
+ * Paints one texture's art afresh at `scale` device pixels per unit, so it stays
+ * sharp however large it is shown (share cards, brand images). Null for a key
+ * that has no art spec.
+ */
+export function paintArt(key: string, scale: number): HTMLCanvasElement | null {
+  specsByKey ??= new Map(allArt().map(s => [s.key, s]));
+  const spec = specsByKey.get(key);
+  return spec ? renderArt({ ...spec, scale }) : null;
 }

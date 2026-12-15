@@ -333,6 +333,11 @@ export const RENDER_SCALE = chooseRenderScale();
 export const SITE_URL = 'https://www.hillrun.fun';
 export const SITE_DISPLAY = 'hillrun.fun';
 
+// The game's maker, credited quietly on the menu, the game-over screen, the share
+// cards and the link preview. The credit links to their site; nothing is forced.
+export const CREATOR_NAME = 'Anirudh Thakur';
+export const CREATOR_URL = 'https://anirudhthakur.work';
+
 // The distance score ticks 10 points a second at the starting speed of 200 px/s,
 // i.e. one point per 20 px. Calling 20 px a metre keeps distances printed on
 // cards and on the daily road on the same scale as the score.

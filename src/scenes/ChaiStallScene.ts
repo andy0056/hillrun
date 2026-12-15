@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { fitCamera } from '../utils/View';
+import { buttonFace, panelFace } from '../art/uiArt';
 import {
   GAME_WIDTH,
   GAME_HEIGHT,
@@ -82,7 +83,7 @@ export class ChaiStallScene extends Phaser.Scene {
     }).setOrigin(0.5);
 
     // Wallet
-    this.add.rectangle(GAME_WIDTH / 2, 122, GAME_WIDTH - 60, 36, 0x8B6914, 0.15).setStrokeStyle(1, 0xFFD700, 0.4);
+    panelFace(this, GAME_WIDTH / 2, 122, GAME_WIDTH - 60, 36, 0x8B6914, 0.18, 0xFFD700, 18);
     this.walletText = this.add.text(GAME_WIDTH / 2, 122, `\u{1F34E} ${ScoreManager.getWalletApples()} apples`, {
       fontSize: '16px',
       fontFamily: FONT_DISPLAY, fontStyle: '900',
@@ -155,7 +156,7 @@ export class ChaiStallScene extends Phaser.Scene {
     ownedLabel: () => string = () => '✓ Ready',
   ): number {
     const cy = y + rowH / 2;
-    this.add.rectangle(GAME_WIDTH / 2, cy, GAME_WIDTH - 32, rowH - 8, 0x1A1A2E, 0.12).setStrokeStyle(1, 0x1A1A2E, 0.2);
+    panelFace(this, GAME_WIDTH / 2, cy, GAME_WIDTH - 32, rowH - 8, 0x1A1A2E, 0.1, 0xFFFFFF, 10);
     this.add.sprite(36, cy, spriteKey).setDisplaySize(dw, dh);
 
     this.add.text(60, cy - 12, name, {
@@ -171,7 +172,16 @@ export class ChaiStallScene extends Phaser.Scene {
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0, 0.5);
 
-    const buyBtn = this.add.rectangle(GAME_WIDTH - 56, cy, 78, 32, 0x27AE60, 1).setInteractive({ useHandCursor: true });
+    // One rounded face per state; the rectangle is only the hit area
+    const faces = {
+      buy: buttonFace(this, GAME_WIDTH - 56, cy, 78, 32, 0x27AE60, { radius: 10 }),
+      short: buttonFace(this, GAME_WIDTH - 56, cy, 78, 32, 0xAA6666, { radius: 10 }),
+      owned: buttonFace(this, GAME_WIDTH - 56, cy, 78, 32, 0x888888, { radius: 10 }),
+    };
+    const showFace = (state: keyof typeof faces): void => {
+      for (const [name, face] of Object.entries(faces)) face.setVisible(name === state);
+    };
+    const buyBtn = this.add.rectangle(GAME_WIDTH - 56, cy, 78, 32, 0x27AE60, 0).setInteractive({ useHandCursor: true });
     const buyText = this.add.text(GAME_WIDTH - 56, cy, `\u{1F34E} ${cost}`, {
       fontSize: '12px',
       fontFamily: FONT_DISPLAY, fontStyle: '900',
@@ -181,14 +191,14 @@ export class ChaiStallScene extends Phaser.Scene {
 
     const refresh = () => {
       if (isOwned()) {
-        buyBtn.setFillStyle(0x888888);
+        showFace('owned');
         buyBtn.disableInteractive();
         buyText.setText(ownedLabel());
       } else if (ScoreManager.getWalletApples() < cost) {
-        buyBtn.setFillStyle(0xAA6666);
+        showFace('short');
         buyText.setText(`\u{1F34E} ${cost}`);
       } else {
-        buyBtn.setFillStyle(0x27AE60);
+        showFace('buy');
         buyText.setText(`\u{1F34E} ${cost}`);
       }
     };

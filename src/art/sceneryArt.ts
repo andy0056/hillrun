@@ -751,6 +751,72 @@ function drawBird(ctx: Ctx): void {
   ctx.fill();
 }
 
+/**
+ * A paraglider far off in the sky, as over Solang and Bir: a striped ram-air wing
+ * seen from below, its lines, and the pilot sitting in the harness, flying left.
+ */
+function drawParaglider(ctx: Ctx, W: number): void {
+  const L = 3.6, R = W - 3.6; // underside ends
+  const underY = (t: number): number => (1 - t) * (1 - t) * 9.6 + 2 * t * (1 - t) * 3.2 + t * t * 9.6;
+  const wing = new Path2D();
+  wing.moveTo(1.5, 8.5);
+  wing.quadraticCurveTo(W / 2, -2.6, W - 1.5, 8.5);
+  wing.quadraticCurveTo(W - 2.4, 10.3, R, 9.6);
+  wing.quadraticCurveTo(W / 2, 3.2, L, 9.6);
+  wing.quadraticCurveTo(2.4, 10.3, 1.5, 8.5);
+  wing.closePath();
+
+  ctx.save();
+  ctx.clip(wing);
+  const colors = ['#D2412F', '#F5B83D', '#F7F1E3', '#2F6DB5'];
+  const cells = 9;
+  const cw = (W - 3) / cells;
+  for (let i = 0; i < cells; i++) {
+    ctx.fillStyle = colors[i % colors.length];
+    ctx.fillRect(1.5 + i * cw, -3, cw + 0.06, 15);
+  }
+  // lit top, shaded underside
+  ctx.fillStyle = linear(ctx, 0, 0, 0, 10.5, [[0, 'rgba(255,255,255,0.28)'], [0.5, 'rgba(255,255,255,0)'], [1, 'rgba(20,22,60,0.38)']]);
+  ctx.fillRect(0, -3, W, 15);
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(40,32,60,0.55)';
+  ctx.lineWidth = 0.4;
+  ctx.stroke(wing);
+
+  // Lines, from the underside down to the pilot
+  const px = W / 2 - 0.4, py = 19.4;
+  ctx.strokeStyle = 'rgba(40,36,60,0.45)';
+  ctx.lineWidth = 0.22;
+  for (const t of [0.04, 0.2, 0.38, 0.62, 0.8, 0.96]) {
+    ctx.beginPath();
+    ctx.moveTo(L + t * (R - L), underY(t));
+    ctx.lineTo(px + (t < 0.5 ? -0.8 : 0.8), py - 1.6);
+    ctx.stroke();
+  }
+
+  // Pilot: arms up to the brakes, seated in the harness, legs out in front (left)
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#3A3550';
+  ctx.lineWidth = 0.6;
+  ctx.beginPath();
+  ctx.moveTo(px - 0.6, py); ctx.lineTo(px - 1.2, py - 1.9);
+  ctx.moveTo(px + 0.8, py); ctx.lineTo(px + 1.3, py - 1.9);
+  ctx.stroke();
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.moveTo(px - 0.8, py + 2.1); ctx.lineTo(px - 3.6, py + 2.7);
+  ctx.stroke();
+  ctx.fillStyle = '#3A3550';
+  ellipse(ctx, px + 0.3, py + 1.7, 2.1, 1.35);
+  ctx.fill();
+  ctx.fillStyle = '#D2412F';
+  roundRect(ctx, px - 0.7, py - 0.6, 1.8, 2.2, 0.6);
+  ctx.fill();
+  ctx.fillStyle = '#F5B83D';
+  ellipse(ctx, px + 0.2, py - 1.0, 1.0, 0.95);
+  ctx.fill();
+}
+
 // ─── Zone 0: Kullu valley ───
 
 function farKullu(ctx: Ctx, W: number, H: number): void {
@@ -1831,5 +1897,6 @@ export function sceneryArt(): ArtSpec[] {
     { key: 'nati-dancer-1', w: 16, h: 24, scale: 2, draw: (c) => natiDancer(c, 1) },
     { key: 'cloud', w: 64, h: 24, scale: 1, draw: drawCloud },
     { key: 'bird-silhouette', w: 8, h: 5, scale: 1, draw: drawBird },
+    { key: 'paraglider', w: 30, h: 24, scale: 2, draw: (c, w) => drawParaglider(c, w) },
   ];
 }

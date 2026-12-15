@@ -1,8 +1,8 @@
-import { SITE_URL } from '../config';
+import { SITE_URL, CREATOR_NAME, CREATOR_URL } from '../config';
 import { logEvent } from './Analytics';
 
 /** How a challenge link left the game; it becomes the link's utm_source. */
-export type ShareSource = 'wa' | 'share' | 'copy' | 'card';
+export type ShareSource = 'wa' | 'share' | 'copy' | 'card' | 'x';
 
 /** Which rung of the share ladder ran. */
 export type ShareMethod = 'files' | 'text' | 'wa_link';
@@ -51,6 +51,16 @@ export const SHARE_COPY = {
   rastaBeat: (road: string, metres: string, target: string, url: string): string =>
     `${road}: tera ${target} m paar kar diya \u{1F4AA} Maine ${metres} m bhaga \u{1F3D4}\uFE0F\nAb tu wahi rasta khel ke dikha \u{1F447}\n${url}`,
 
+  /** From the menu, before (or between) runs. With a best score it doubles as a
+   *  challenge: the link carries that score, so friends land on "Beat N!". */
+  invite: (best: number, url: string): string =>
+    best > 0
+      ? `Main Hill Run khel raha hoon, mera best ${best} hai \u{1F3D4}\uFE0F Himachal ka apna game, free hai.\nHimmat hai to hara ke dikha \u{1F447}\n${url}`
+      : `Hill Run khelo: Himachal ka apna game \u{1F3D4}\uFE0F HRTC bus, yak aur landslide se bacho.\nFree hai, seedha browser mein \u{1F447}\n${url}`,
+
+  /** Small credit line printed on both cards. */
+  cardCredit: `Made by ${CREATOR_NAME}`,
+
   /** One-line dare printed on the score card. */
   cardDare: 'Himmat hai to hara ke dikha!',
 
@@ -60,6 +70,13 @@ export const SHARE_COPY = {
 
 export function buildChallengeUrl(score: number, source: ShareSource): string {
   return `${SITE_URL}/?challenge=${Math.max(0, Math.floor(score))}&utm_source=${source}`;
+}
+
+/** The menu's invite link: a challenge to the player's best if they have one. */
+export function buildInviteUrl(best: number, source: ShareSource): string {
+  return best > 0
+    ? `${buildChallengeUrl(best, source)}&utm_campaign=invite`
+    : `${SITE_URL}/?utm_source=${source}&utm_campaign=invite`;
 }
 
 /** The challenge message: the "beat it" variant when the player has just beaten a challenge score. */
@@ -90,7 +107,7 @@ function isIOS(): boolean {
  * Edge and Safari have navigator.share too, but their OS picker rarely lists
  * WhatsApp, so a desktop player gets the wa.me link (WhatsApp Web) instead.
  */
-function hasShareSheet(): boolean {
+export function hasShareSheet(): boolean {
   return (isAndroid() || isIOS()) && typeof navigator.share === 'function';
 }
 
@@ -146,19 +163,41 @@ export function canShareImage(blob: Blob, filename: string): boolean {
   return shareableFile(blob, filename) !== null;
 }
 
-function openWhatsApp(text: string): void {
-  const waUrl = 'https://wa.me/?text=' + encodeURIComponent(text);
+/** Opens `url` in a new tab, or in this one where a new tab is not possible. */
+function openExternal(url: string): void {
   let opened: Window | null = null;
   // An in-app WebView ignores window.open or opens a dead blank view, so there
-  // this page itself goes to WhatsApp (Back returns to the game).
+  // this page itself goes to the link (Back returns to the game).
   if (!isInAppBrowser()) {
     try {
-      opened = window.open(waUrl, '_blank');
+      opened = window.open(url, '_blank');
     } catch {
       opened = null;
     }
   }
-  if (!opened) window.location.href = waUrl;
+  if (opened) {
+    // The opened page gets no handle back to the game
+    try { opened.opener = null; } catch { /* cross-origin already */ }
+  } else {
+    window.location.href = url;
+  }
+}
+
+function openWhatsApp(text: string): void {
+  openExternal('https://wa.me/?text=' + encodeURIComponent(text));
+}
+
+/** Desktop has no share sheet: post the message to X instead. Call from a pointerup handler. */
+export function postToX(text: string): void {
+  logEvent('share_tap', { channel: 'x' });
+  openExternal('https://twitter.com/intent/tweet?text=' + encodeURIComponent(text));
+  logEvent('share_done', { method: 'x_link' });
+}
+
+/** The credit line's link. Call from a pointerup handler. */
+export function openCreatorSite(where: string): void {
+  logEvent('credit_tap', { where });
+  openExternal(CREATOR_URL);
 }
 
 /**

@@ -6,6 +6,8 @@
   <title>Hill Run — A Himachal Adventure</title>
   <meta name="description" content="Dodge the HRTC bus, jump over yaks and beat landslides in a pahadi topi. Free Himachali endless runner: no download, plays in your browser.">
   <link rel="canonical" href="https://www.hillrun.fun/">
+  <meta name="author" content="Anirudh Thakur">
+  <link rel="author" href="https://anirudhthakur.work">
   <meta name="theme-color" content="#A52A2A">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -17,15 +19,15 @@
   <meta property="og:site_name" content="Hill Run">
   <meta property="og:locale" content="en_IN">
   <!-- Raster on purpose: WhatsApp wants a PNG/JPEG under 600 KB and X does not render SVG. -->
-  <meta property="og:image" content="https://www.hillrun.fun/og-image.png">
-  <meta property="og:image:type" content="image/png">
+  <meta property="og:image" content="https://www.hillrun.fun/og-image.jpg">
+  <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Hill Run, an endless runner game on the mountain roads of Himachal Pradesh">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Hill Run — A Himachal Adventure">
   <meta name="twitter:description" content="Pahadi topi on, HRTC bus ahead, yaks and landslides on the road. Free Himachali endless runner. No download, plays in your browser.">
-  <meta name="twitter:image" content="https://www.hillrun.fun/og-image.png">
+  <meta name="twitter:image" content="https://www.hillrun.fun/og-image.jpg">
   <meta name="twitter:image:alt" content="Hill Run, an endless runner game on the mountain roads of Himachal Pradesh">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
@@ -55,6 +57,22 @@
       color: #2B5EA7;
       text-shadow: 2px 2px 0 #fff, -1px -1px 0 #fff;
       margin-bottom: 4px;
+    }
+    #loading-credit {
+      position: absolute;
+      bottom: 22px;
+      left: 0;
+      right: 0;
+      text-align: center;
+      font-size: 11px;
+      color: #fff;
+      opacity: 0.55;
+      pointer-events: none;
+    }
+    /* Out of the way of the Reload button on short screens */
+    #loading-overlay.boot-slow #loading-credit,
+    #loading-overlay.boot-failed #loading-credit {
+      display: none;
     }
     #loading-subtitle {
       font-size: 12px;
@@ -311,6 +329,7 @@
       <div id="loading-bar"></div>
     </div>
     <div id="loading-text">Loading...</div>
+    <div id="loading-credit">by Anirudh Thakur</div>
     <div id="boot-fallback" role="alert">
       <div id="boot-fallback-msg">Network slow hai... dobara try karo.</div>
       <button id="boot-reload" type="button">Reload</button>

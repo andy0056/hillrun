@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { GAME_WIDTH, GAME_HEIGHT, GROUND_Y } from '../config';
+import { GAME_WIDTH, GAME_HEIGHT, GROUND_Y, ASSET_SCALE } from '../config';
 
 type ZoneConfig = {
   mountainsFar: string;
@@ -44,6 +44,8 @@ export class ParallaxBackground {
 
   // Environmental details
   private birdTimer: Phaser.Time.TimerEvent | null = null;
+  private gliderSkyTint = 0xffffff;
+  private gliders = new Set<Phaser.GameObjects.Image>();
 
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
@@ -63,6 +65,50 @@ export class ParallaxBackground {
 
     // Bird silhouettes in Kullu (zone 0)
     this.scheduleBird();
+
+    // Paragliders over Kullu and Shimla: the first comes early so it is seen
+    this.scheduleParaglider(2500 + Math.random() * 2500);
+  }
+
+  /** Every 16-26 s a paraglider sets off across the sky, far off and slow (a crossing takes 24-32 s). */
+  private scheduleParaglider(delay: number): void {
+    this.scene.time.delayedCall(delay, () => {
+      if (this.currentZone <= 1) this.launchParaglider();
+      this.scheduleParaglider(16000 + Math.random() * 10000);
+    });
+  }
+
+  private launchParaglider(): void {
+    if (!this.scene.textures.exists('paraglider')) return;
+    const scale = 0.75 + Math.random() * 0.35;
+    const y = 80 + Math.random() * 130;
+    const glider = this.scene.add.image(GAME_WIDTH + 24, y, 'paraglider')
+      .setDepth(-4.4)
+      .setScale(scale / ASSET_SCALE)
+      .setAngle(-3)
+      .setTint(this.gliderSkyTint);
+    this.gliders.add(glider);
+    // Gentle bob and sway while it glides across
+    this.scene.tweens.add({
+      targets: glider,
+      y: y + 6,
+      angle: 3,
+      duration: 2600,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
+    this.scene.tweens.add({
+      targets: glider,
+      x: -24,
+      duration: 24000 + Math.random() * 8000,
+      ease: 'Linear',
+      onComplete: () => {
+        this.gliders.delete(glider);
+        this.scene.tweens.killTweensOf(glider);
+        glider.destroy();
+      },
+    });
   }
 
   /**
@@ -144,6 +190,10 @@ export class ParallaxBackground {
   updateSkyTint(tint: number): void {
     this.sky.setTint(tint);
     this.clouds.forEach(c => c.setTint(tint));
+    // Gliders take the time of day too: the ones in the air and the ones to come
+    // (they fly above the day-cycle overlay, so its wash never reaches them)
+    this.gliderSkyTint = tint;
+    this.gliders.forEach(g => g.setTint(tint));
   }
 
   /** Update depth fog color based on day phase */

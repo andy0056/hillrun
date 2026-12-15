@@ -1,7 +1,8 @@
 import Phaser from 'phaser';
 import { fitCamera } from '../utils/View';
 import { buttonFace, panelFace } from '../art/uiArt';
-import { GAME_WIDTH, GAME_HEIGHT, TEXT_RESOLUTION, ASSET_SCALE, getChallengeScore, FONT_DISPLAY, FONT_BODY } from '../config';
+import { GAME_WIDTH, GAME_HEIGHT, TEXT_RESOLUTION, ASSET_SCALE, getChallengeScore, FONT_DISPLAY, FONT_BODY, CREATOR_NAME } from '../config';
+import { SHARE_COPY, buildInviteUrl, shareChallenge, openCreatorSite } from '../utils/Share';
 import { ScoreManager } from '../utils/ScoreManager';
 import { SoundGenerator } from '../utils/SoundGenerator';
 import { CostumeManager, COSTUMES, CostumeDef } from '../utils/CostumeManager';
@@ -75,8 +76,9 @@ export class MenuScene extends Phaser.Scene {
     const bestY = 362;
     const rastaY = 400;
     const dailyY = 456;
-    const howY = 510;
-    const bottomRowY = 614;
+    const howY = 502;
+    const bottomRowY = 598;
+    const creditY = 620;
 
     // Background
     this.add.tileSprite(0, 0, GAME_WIDTH, GAME_HEIGHT, 'sky').setOrigin(0, 0);
@@ -365,8 +367,9 @@ export class MenuScene extends Phaser.Scene {
     const streak = getDailyStreak();
 
     // Amber/gold background card — tappable, opens the Dev Sabha shrine
-    panelFace(this, GAME_WIDTH / 2, dailyY, GAME_WIDTH - 40, 48, 0x5A3E0A, 0.22, 0xFFD34D);
-    const dailyCard = this.add.rectangle(GAME_WIDTH / 2, dailyY, GAME_WIDTH - 40, 48, 0x8B6914, 0)
+    // Tall enough for the title, the task and the shrine hint (dailyY - 26 to + 31)
+    panelFace(this, GAME_WIDTH / 2, dailyY + 2.5, GAME_WIDTH - 40, 57, 0x5A3E0A, 0.22, 0xFFD34D);
+    const dailyCard = this.add.rectangle(GAME_WIDTH / 2, dailyY + 2.5, GAME_WIDTH - 40, 57, 0x8B6914, 0)
       .setInteractive({ useHandCursor: true });
     dailyCard.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       pointer.event.stopPropagation();
@@ -404,7 +407,7 @@ export class MenuScene extends Phaser.Scene {
     }
 
     // Shrine hint
-    this.add.text(GAME_WIDTH / 2, dailyY + 22, '\u{1F6D5} tap for Dev Sabha shrine', {
+    this.add.text(GAME_WIDTH / 2, dailyY + 23, '\u{1F6D5} tap for Dev Sabha shrine', {
       fontSize: '8px',
       fontFamily: FONT_BODY,
       color: '#AA8833',
@@ -428,8 +431,8 @@ export class MenuScene extends Phaser.Scene {
     ];
 
     cols.forEach(col => {
-      this.add.sprite(col.x, howY + 30, col.sprite).setDisplaySize(col.dw, col.dh);
-      this.add.text(col.x, howY + 55, col.label, {
+      this.add.sprite(col.x, howY + 28, col.sprite).setDisplaySize(col.dw, col.dh);
+      this.add.text(col.x, howY + 52, col.label, {
         fontSize: '10px',
         fontFamily: FONT_BODY,
         color: '#666666',
@@ -438,7 +441,7 @@ export class MenuScene extends Phaser.Scene {
     });
 
     // Collectibles guide
-    this.add.text(GAME_WIDTH / 2, howY + 80, '\u{1F34E} Apple +50    \u{1FAB6} Feather +75    \u{1F37D}️ Dham +100    \u{1F9E3} Shield!', {
+    this.add.text(GAME_WIDTH / 2, howY + 73, '\u{1F34E} Apple +50    \u{1FAB6} Feather +75    \u{1F37D}️ Dham +100    \u{1F9E3} Shield!', {
       fontSize: '9px',
       fontFamily: FONT_BODY,
       color: '#888888',
@@ -492,14 +495,58 @@ export class MenuScene extends Phaser.Scene {
     });
     bottomRow.push(chaiBtn);
 
-    // Centre the row as a group, whatever the wallet's width and whether badges show
-    const rowGap = 14;
-    const rowWidth = bottomRow.reduce((sum, item) => sum + item.width, 0) + rowGap * (bottomRow.length - 1);
-    let rowX = (GAME_WIDTH - rowWidth) / 2;
+    // Invite friends without needing a run first. Acts on release: the share
+    // sheet and window.open need the user activation a touchend carries.
+    const inviteBtn = this.add.text(0, bottomRowY, '\u{1F4E4} Dosto ko bhejo', {
+      fontSize: '10px',
+      fontFamily: FONT_BODY,
+      fontStyle: 'bold',
+      color: '#1E8E3E',
+      resolution: TEXT_RESOLUTION,
+      padding: linkPadding,
+    }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+    inviteBtn.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
+    inviteBtn.on('pointerup', (pointer: Phaser.Input.Pointer) => {
+      if (pointer.wasCanceled || pointer.getDistance() > 12) return;
+      SoundGenerator.resume();
+      SoundGenerator.playClick();
+      shareChallenge({
+        channel: 'invite',
+        score: best,
+        text: (url) => SHARE_COPY.invite(best, url),
+        buildUrl: (source) => buildInviteUrl(best, source),
+      });
+    });
+    bottomRow.push(inviteBtn);
+
+    // Centre the row as a group, whatever the wallet's width and whether badges show.
+    // Wide system fonts (SF Pro on iPhones) plus a big wallet can make four items
+    // wider than the screen: close the gaps first, then shrink the row to fit.
+    const maxRowW = GAME_WIDTH - 12;
+    const itemsW = bottomRow.reduce((sum, item) => sum + item.width, 0);
+    const gaps = bottomRow.length - 1;
+    const rowGap = gaps > 0 ? Phaser.Math.Clamp((maxRowW - itemsW) / gaps, 6, 14) : 0;
+    const fit = Math.min(1, maxRowW / (itemsW + rowGap * gaps));
+    let rowX = (GAME_WIDTH - (itemsW + rowGap * gaps) * fit) / 2;
     for (const item of bottomRow) {
-      item.setX(rowX + item.width / 2);
-      rowX += item.width + rowGap;
+      item.setScale(fit);
+      item.setX(rowX + item.displayWidth / 2);
+      rowX += item.displayWidth + rowGap * fit;
     }
+
+    // Credit, quiet and optional: tapping it opens the maker's site
+    const credit = this.add.text(GAME_WIDTH / 2, creditY, `Made by ${CREATOR_NAME} \u2197`, {
+      fontSize: '9px',
+      fontFamily: FONT_BODY,
+      color: '#8A97AD',
+      resolution: TEXT_RESOLUTION,
+      padding: { x: 10, y: 4 },
+    }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+    credit.on('pointerdown', (pointer: Phaser.Input.Pointer) => pointer.event.stopPropagation());
+    credit.on('pointerup', (pointer: Phaser.Input.Pointer) => {
+      if (pointer.wasCanceled || pointer.getDistance() > 12) return;
+      openCreatorSite('menu');
+    });
 
     // Kullu border — bottom edge
     this.add.tileSprite(0, GAME_HEIGHT - 8, GAME_WIDTH, 8, 'kullu-border').setOrigin(0, 0).setAlpha(0.85).setTileScale(tS, tS);

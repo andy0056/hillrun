@@ -1,13 +1,13 @@
 import Phaser from 'phaser';
 import { fitCamera } from '../utils/View';
 import { buttonFace } from '../art/uiArt';
-import { GAME_WIDTH, GAME_HEIGHT, TEXT_RESOLUTION, ASSET_SCALE, getChallengeScore, ZONE_2_THRESHOLD, ZONE_3_THRESHOLD, DEATH_CAPTIONS, PX_PER_METRE, FONT_DISPLAY, FONT_BODY } from '../config';
+import { GAME_WIDTH, GAME_HEIGHT, TEXT_RESOLUTION, ASSET_SCALE, getChallengeScore, ZONE_2_THRESHOLD, ZONE_3_THRESHOLD, DEATH_CAPTIONS, PX_PER_METRE, FONT_DISPLAY, FONT_BODY, CREATOR_NAME } from '../config';
 import { ScoreManager } from '../utils/ScoreManager';
 import { SoundGenerator } from '../utils/SoundGenerator';
 import { renderScoreCard, renderDeathMemeCard, SCORE_CARD_FILENAME, KHATAM_CARD_FILENAME } from '../utils/ScoreCardGenerator';
 import {
   SHARE_COPY, SaveMethod, ShareSource, buildChallengeUrl, challengeShareText, shareChallenge, copyLink, saveImage,
-  canShareImage, isAndroid, isInAppBrowser, openInChrome,
+  canShareImage, isAndroid, isInAppBrowser, openInChrome, hasShareSheet, postToX, openCreatorSite,
 } from '../utils/Share';
 import { BadgeManager } from '../utils/BadgeManager';
 import { ObstacleType } from '../objects/Obstacle';
@@ -598,20 +598,50 @@ export class GameOverScene extends Phaser.Scene {
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5);
 
-    // Controls reminder
-    this.add.text(GAME_WIDTH / 2, GAME_HEIGHT - 50, 'Tap to jump \u00B7 Swipe \u2193 to slide', {
-      fontSize: '10px',
-      fontFamily: FONT_BODY,
-      color: '#888888',
-      resolution: TEXT_RESOLUTION,
-    }).setOrigin(0.5);
+    // ─── Everywhere else: Instagram, Snapchat, X... ───
+    // Phones: the system sheet with the card image attached, on iOS too (the
+    // WhatsApp button keeps iOS to text so its link survives; Instagram and
+    // friends want the picture). Desktop has no sheet: post to X. Android
+    // in-app browsers can do neither and already show the Chrome link above.
+    const sheet = hasShareSheet();
+    if (sheet || !isInAppBrowser()) {
+      const elsewhere = this.add.text(GAME_WIDTH / 2, GAME_HEIGHT - 52,
+        sheet ? '\u{1F4E4} Instagram, Snapchat... sab jagah share karo' : 'X (Twitter) pe post karo \u2197', {
+          fontSize: '11px',
+          fontFamily: FONT_BODY,
+          fontStyle: 'bold',
+          color: '#9FD3FF',
+          resolution: TEXT_RESOLUTION,
+        }).setOrigin(0.5).setPadding(10, 6, 10, 6).setInteractive({ useHandCursor: true });
+      fitLabel(elsewhere, GAME_WIDTH - 20);
+      onTap(elsewhere, () => {
+        SoundGenerator.playClick();
+        if (!sheet) {
+          postToX(shareText(rastaUrl ? rastaUrl('x') : buildChallengeUrl(score, 'x')));
+          return;
+        }
+        if (!cards.score) {
+          cardNotReady();
+          return;
+        }
+        shareChallenge({
+          channel: 'apps',
+          score,
+          text: shareText,
+          buildUrl: rastaUrl,
+          card: { blob: cards.score, filename: SCORE_CARD_FILENAME },
+        });
+      });
+    }
 
-    this.add.text(GAME_WIDTH / 2, GAME_HEIGHT - 34, 'Collect apples to revive \u00B7 Grab power-ups!', {
-      fontSize: '10px',
+    // Credit, quiet and optional
+    const credit = this.add.text(GAME_WIDTH / 2, GAME_HEIGHT - 28, `Made by ${CREATOR_NAME} \u2197`, {
+      fontSize: '9px',
       fontFamily: FONT_BODY,
-      color: '#888888',
+      color: '#8C93A3',
       resolution: TEXT_RESOLUTION,
-    }).setOrigin(0.5);
+    }).setOrigin(0.5).setPadding(10, 5, 10, 5).setInteractive({ useHandCursor: true });
+    onTap(credit, () => openCreatorSite('game_over'));
 
     // Fade in (faster for quicker retry)
     this.cameras.main.fadeIn(200, 0, 0, 0);

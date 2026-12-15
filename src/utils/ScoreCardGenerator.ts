@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { SITE_DISPLAY } from '../config';
+import { SITE_DISPLAY, FONT_DISPLAY, FONT_BODY } from '../config';
+import { paintArt } from '../art/index';
 import { CostumeManager } from './CostumeManager';
 import { SHARE_COPY, SaveMethod, saveImage } from './Share';
 
@@ -52,10 +53,9 @@ const FEET_Y = 1056;
 const OUTLINE = '#1A1A2E'; // the sprites' own outline colour
 const NAVY = '#14233F';
 const GOLD = '#FFD700';
-// Arial Black is missing on phones: weight 900 then picks Roboto Black on
-// Android and San Francisco Black on iOS.
-const DISPLAY_FONT = '"Arial Black", -apple-system, Roboto, Arial, sans-serif';
-const BODY_FONT = 'Arial, Roboto, sans-serif';
+// The game's own type: the phone's heavy rounded face, nothing to download
+const DISPLAY_FONT = FONT_DISPLAY;
+const BODY_FONT = FONT_BODY;
 
 // ─── Drawing helpers ───
 
@@ -66,16 +66,24 @@ function textureImage(textures: Textures, key: string): Drawable | null {
 }
 
 /**
- * Draws a game sprite as large as fits the box, standing on bottomY. The scale
- * is a whole number and smoothing is off so the pixel art stays hard-edged.
+ * Draws a game sprite as large as fits the box, standing on bottomY. The art is
+ * painted afresh at the card's size so it stays sharp; a texture with no art
+ * spec is scaled up smoothly instead.
  */
-function drawSprite(ctx: Ctx, img: Drawable, centerX: number, bottomY: number, boxW: number, boxH: number): boolean {
-  const scale = Math.max(1, Math.floor(Math.min(boxW / img.width, boxH / img.height)));
-  const w = img.width * scale;
-  const h = img.height * scale;
+function drawSprite(ctx: Ctx, textures: Textures, key: string, centerX: number, bottomY: number, boxW: number, boxH: number): boolean {
   try {
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(img, Math.round(centerX - w / 2), Math.round(bottomY - h), w, h);
+    const tex = textureImage(textures, key);
+    if (!tex) return false;
+    // Logical size: textures are painted at ASSET_SCALE (2) pixels per unit
+    const unitW = tex.width / 2;
+    const unitH = tex.height / 2;
+    const scale = Math.min(boxW / unitW, boxH / unitH);
+    const img: Drawable = paintArt(key, scale) ?? tex;
+    const w = unitW * scale;
+    const h = unitH * scale;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, Math.round(centerX - w / 2), Math.round(bottomY - h), Math.round(w), Math.round(h));
     return true;
   } catch {
     // A texture that is not canvas-backed cannot be drawn here.
@@ -93,18 +101,19 @@ function drawRunner(ctx: Ctx, textures: Textures, centerX: number, bottomY: numb
   }
   const keys = [`${prefix}-run-0`, `${prefix}-run-1`, 'runner-run-0', 'runner-run-1', 'runner'];
   for (const key of keys) {
-    const img = textureImage(textures, key);
-    if (img && drawSprite(ctx, img, centerX, bottomY, boxW, boxH)) return;
+    if (drawSprite(ctx, textures, key, centerX, bottomY, boxW, boxH)) return;
   }
 }
 
 /** The game's own Kullu border texture, tiled across the card. */
 function drawKulluBorder(ctx: Ctx, textures: Textures, y: number): void {
-  const img = textureImage(textures, 'kullu-border');
-  if (img) {
-    const tileW = img.width * Math.max(1, Math.round(BORDER_H / img.height));
+  const tex = textureImage(textures, 'kullu-border');
+  if (tex) {
     try {
-      ctx.imageSmoothingEnabled = false;
+      // Painted at the border's height (the strip is 8 units tall) so it stays crisp
+      const img: Drawable = paintArt('kullu-border', BORDER_H / 8) ?? tex;
+      const tileW = img.width * (BORDER_H / img.height);
+      ctx.imageSmoothingEnabled = true;
       for (let x = 0; x < W; x += tileW) ctx.drawImage(img, x, y, tileW, BORDER_H);
       return;
     } catch {
@@ -186,6 +195,17 @@ function formatDistance(metres: number): string {
 
 /** Shared footer: a dark band with the address large enough to read in a chat thumbnail. */
 function drawFooter(ctx: Ctx, textures: Textures, bandColor: string): void {
+  // Credit, small, in the strip between the lane dashes (ROAD_TOP + 58) and the band
+  ctx.save();
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'alphabetic';
+  ctx.font = `600 22px ${BODY_FONT}`;
+  ctx.shadowColor = 'rgba(0,0,0,0.45)';
+  ctx.shadowBlur = 4;
+  ctx.fillStyle = 'rgba(255,255,255,0.82)';
+  ctx.fillText(SHARE_COPY.cardCredit, W - 36, FOOTER_TOP - 9);
+  ctx.restore();
+
   ctx.fillStyle = bandColor;
   ctx.fillRect(0, FOOTER_TOP, W, FOOTER_H);
   ctx.fillStyle = GOLD;
@@ -406,8 +426,7 @@ function drawKhatamCard(ctx: Ctx, textures: Textures, data: KhatamCardData): voi
     ctx.fillText(line, W / 2, 262 + (i - (headline.lines.length - 1) / 2) * lineH);
   });
 
-  const obstacle = textureImage(textures, data.obstacleKey);
-  if (obstacle) drawSprite(ctx, obstacle, W / 2, 880, 620, 440);
+  drawSprite(ctx, textures, data.obstacleKey, W / 2, 880, 620, 440);
 
   // Rotated stamp over the obstacle's shoulder
   ctx.save();
