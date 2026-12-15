@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { GAME_WIDTH, GROUND_Y, TEXT_RESOLUTION, ASSET_SCALE } from '../config';
+import { RENDER_SCALE, GAME_WIDTH, GAME_HEIGHT, GROUND_Y, TEXT_RESOLUTION, ASSET_SCALE, FONT_DISPLAY } from '../config';
 import { SoundGenerator } from './SoundGenerator';
 
 export class EffectsManager {
@@ -59,7 +59,7 @@ export class EffectsManager {
     // A cost (the revive) arrives as a negative value and already carries its sign
     const text = this.scene.add.text(x, y, `${value >= 0 ? '+' : ''}${value}`, {
       fontSize: '14px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#FFD700',
       stroke: '#000000',
       strokeThickness: 2,
@@ -78,12 +78,12 @@ export class EffectsManager {
 
   showSpeedUp(): void {
     const text = this.scene.add.text(
-      this.scene.cameras.main.centerX,
-      this.scene.cameras.main.centerY - 20,
+      GAME_WIDTH / 2,
+      GAME_HEIGHT / 2 - 20,
       'SPEED UP!',
       {
         fontSize: '22px',
-        fontFamily: 'Arial Black, Arial',
+        fontFamily: FONT_DISPLAY, fontStyle: '900',
         color: '#FF8C00',
         stroke: '#000000',
         strokeThickness: 3,
@@ -106,12 +106,12 @@ export class EffectsManager {
 
   showZoneName(name: string): void {
     const text = this.scene.add.text(
-      this.scene.cameras.main.centerX,
-      this.scene.cameras.main.centerY - 40,
+      GAME_WIDTH / 2,
+      GAME_HEIGHT / 2 - 40,
       name,
       {
         fontSize: '20px',
-        fontFamily: 'Arial Black, Arial',
+        fontFamily: FONT_DISPLAY, fontStyle: '900',
         color: '#FFFFFF',
         stroke: '#2B5EA7',
         strokeThickness: 4,
@@ -134,13 +134,13 @@ export class EffectsManager {
 
   /** 500-point score celebration — gold flash, score text, sparkle ring, optional Nati dancers */
   showScoreCelebration(score: number): void {
-    const cx = this.scene.cameras.main.centerX;
-    const cy = this.scene.cameras.main.centerY;
+    const cx = GAME_WIDTH / 2;
+    const cy = GAME_HEIGHT / 2;
 
     // Large gold score text
     const scoreText = this.scene.add.text(cx, cy, `${score}!`, {
       fontSize: '32px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#FFD700',
       stroke: '#8B0000',
       strokeThickness: 4,
@@ -254,7 +254,7 @@ export class EffectsManager {
     // Large floating text
     const text = this.scene.add.text(x, y, 'GOLDEN MONAL! +500', {
       fontSize: '16px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#FFD700',
       stroke: '#8B0000',
       strokeThickness: 3,
@@ -279,12 +279,12 @@ export class EffectsManager {
   /** Power-up announcement text */
   showPowerUpText(name: string, color: string): void {
     const text = this.scene.add.text(
-      this.scene.cameras.main.centerX,
-      this.scene.cameras.main.centerY - 30,
+      GAME_WIDTH / 2,
+      GAME_HEIGHT / 2 - 30,
       name,
       {
         fontSize: '18px',
-        fontFamily: 'Arial Black, Arial',
+        fontFamily: FONT_DISPLAY, fontStyle: '900',
         color: color,
         stroke: '#000000',
         strokeThickness: 3,
@@ -295,7 +295,7 @@ export class EffectsManager {
     this.scene.tweens.add({
       targets: text,
       alpha: 0,
-      y: this.scene.cameras.main.centerY - 50,
+      y: GAME_HEIGHT / 2 - 50,
       duration: 1000,
       onComplete: () => text.destroy(),
     });
@@ -323,13 +323,13 @@ export class EffectsManager {
 
   /** Badge unlock toast notification */
   showBadgeToast(name: string, icon: string): void {
-    const cx = this.scene.cameras.main.centerX;
+    const cx = GAME_WIDTH / 2;
     // Gold background strip
     const bg = this.scene.add.rectangle(cx, -30, 200, 28, 0xFFD700, 0.9)
       .setDepth(20);
     const text = this.scene.add.text(cx, -30, `${icon} ${name}`, {
       fontSize: '12px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#333333',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5).setDepth(21);
@@ -375,12 +375,12 @@ export class EffectsManager {
   /** Milestone encouragement text — brief, center-screen, fades out */
   showMilestoneText(message: string): void {
     const text = this.scene.add.text(
-      this.scene.cameras.main.centerX,
-      this.scene.cameras.main.centerY - 60,
+      GAME_WIDTH / 2,
+      GAME_HEIGHT / 2 - 60,
       message,
       {
         fontSize: '18px',
-        fontFamily: 'Arial Black, Arial',
+        fontFamily: FONT_DISPLAY, fontStyle: '900',
         color: '#FFFFFF',
         stroke: '#2B5EA7',
         strokeThickness: 4,
@@ -478,7 +478,7 @@ export class EffectsManager {
     // Text first to measure width
     const text = this.scene.add.text(x, y, message, {
       fontSize: '11px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: color,
       resolution: TEXT_RESOLUTION,
       padding: { x: 2, y: 1 },
@@ -527,7 +527,7 @@ export class EffectsManager {
   showDeathCaption(x: number, y: number, caption: string): { bg: Phaser.GameObjects.Rectangle; text: Phaser.GameObjects.Text } {
     const captionText = this.scene.add.text(x, y - 40, caption, {
       fontSize: '14px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#FFFFFF',
       stroke: '#000000',
       strokeThickness: 3,
@@ -575,13 +575,13 @@ export class EffectsManager {
 
   /** Daily challenge completion toast */
   showChallengeComplete(devta: string): void {
-    const cx = this.scene.cameras.main.centerX;
-    const cy = this.scene.cameras.main.centerY - 80;
+    const cx = GAME_WIDTH / 2;
+    const cy = GAME_HEIGHT / 2 - 80;
 
     const bg = this.scene.add.rectangle(cx, cy, 260, 40, 0xFFD700, 0.9).setDepth(22);
     const text = this.scene.add.text(cx, cy, `\u{1F64F} ${devta}'s Blessing! \u2728`, {
       fontSize: '14px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#333333',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5).setDepth(23);
@@ -612,7 +612,8 @@ export class EffectsManager {
   }
 
   shakeScreen(): void {
-    this.scene.cameras.main.shake(200, 0.01);
+    // Phaser scales shake by camera size and zoom, both RENDER_SCALE times larger now
+    this.scene.cameras.main.shake(200, 0.01 / RENDER_SCALE);
   }
 
   /**
@@ -624,7 +625,7 @@ export class EffectsManager {
   showRathParade(layout?: { bannerY: number; dancersY: number }): void {
     // Defaults suit a run in progress: dancers on the road, banner above centre
     const dancersY = layout?.dancersY ?? GROUND_Y + 8;
-    const bannerY = layout?.bannerY ?? this.scene.cameras.main.centerY - 60;
+    const bannerY = layout?.bannerY ?? GAME_HEIGHT / 2 - 60;
     this.shakeScreen();
     this.scene.cameras.main.flash(500, 255, 215, 0, false);
 
@@ -675,12 +676,12 @@ export class EffectsManager {
       emitting: true,
     }).setDepth(23);
 
-    const cx = this.scene.cameras.main.centerX;
+    const cx = GAME_WIDTH / 2;
     const cy = bannerY;
     const bg = this.scene.add.rectangle(cx, cy, 300, 56, 0xFFD700, 0.92).setDepth(25);
     const text = this.scene.add.text(cx, cy, '\u{1F389} DEV SABHA UTSAV!\nSabka aashirwad mila! \u{1F64F}', {
       fontSize: '15px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#333333',
       align: 'center',
       resolution: TEXT_RESOLUTION,

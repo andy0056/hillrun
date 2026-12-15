@@ -7,6 +7,9 @@ const DEFAULT_TEXTURE_PREFIX = 'runner';
 
 type RunnerAction = 'run' | 'jump' | 'dead' | 'slide';
 
+
+// A tap this long before touchdown, with both jumps used up, jumps on landing
+const JUMP_BUFFER_MS = 130;
 export class Player extends Phaser.Physics.Arcade.Sprite {
   private hasDoubleJumped: boolean = false;
   private _isSliding: boolean = false;
@@ -34,13 +37,17 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     if (!scene.anims.exists(runKey)) {
       scene.anims.create({
         key: runKey,
+        // Six-frame stride in play order (see src/art/runnerArt.ts for the key numbering):
+        // near foot strikes, sinks, pushes off; far foot strikes, sinks, pushes off
         frames: [
           { key: `${texturePrefix}-run-0` },
           { key: `${texturePrefix}-run-1` },
+          { key: `${texturePrefix}-run-3` },
           { key: `${texturePrefix}-run-2` },
-          { key: `${texturePrefix}-run-1` },
+          { key: `${texturePrefix}-run-4` },
+          { key: `${texturePrefix}-run-5` },
         ],
-        frameRate: 8,
+        frameRate: 13,
         repeat: -1,
       });
     }
@@ -91,6 +98,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     return Player.animKey(this.texturePrefix, action);
   }
 
+  private jumpBufferedAt = -Infinity;
+
   jump(): void {
     const body = this.body as Phaser.Physics.Arcade.Body;
     const isOnGround = body.blocked.down || body.touching.down;
@@ -107,7 +116,17 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       body.setVelocityY(DOUBLE_JUMP_VELOCITY);
       this.hasDoubleJumped = true;
       SoundGenerator.playJump();
+    } else {
+      // Both jumps spent: remember the tap, so one made just before touchdown still counts
+      this.jumpBufferedAt = this.scene.time.now;
     }
+  }
+
+  /** True once if a spent-jump tap came within JUMP_BUFFER_MS of this landing */
+  consumeBufferedJump(): boolean {
+    const buffered = this.scene.time.now - this.jumpBufferedAt <= JUMP_BUFFER_MS;
+    this.jumpBufferedAt = -Infinity;
+    return buffered;
   }
 
   slide(): void {
@@ -163,7 +182,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   /** Update run animation speed based on game speed */
   updateRunSpeed(speed: number): void {
     if (this.anims.currentAnim?.key === this.animFor('run')) {
-      this.anims.msPerFrame = 1000 / (6 + (speed - 200) / 50);
+      // Six frames per stride now (was four): 12 fps at the start, 18 at top speed
+      this.anims.msPerFrame = 1000 / (12 + (speed - 200) / 50);
     }
   }
 

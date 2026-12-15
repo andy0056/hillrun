@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { GAME_WIDTH, GAME_HEIGHT, TEXT_RESOLUTION, ASSET_SCALE } from '../config';
+import { fitCamera } from '../utils/View';
+import { GAME_WIDTH, GAME_HEIGHT, TEXT_RESOLUTION, ASSET_SCALE, FONT_DISPLAY, FONT_BODY } from '../config';
 import { SoundGenerator } from '../utils/SoundGenerator';
 import {
   getTomorrowChallenge,
@@ -17,6 +18,7 @@ export class DevSabhaScene extends Phaser.Scene {
   }
 
   create(): void {
+    fitCamera(this);
     const tS = 1 / ASSET_SCALE;
 
     this.add.tileSprite(0, 0, GAME_WIDTH, GAME_HEIGHT, 'sky').setOrigin(0, 0);
@@ -25,7 +27,7 @@ export class DevSabhaScene extends Phaser.Scene {
 
     const backBtn = this.add.text(10, 14, '← Menu', {
       fontSize: '14px',
-      fontFamily: 'Arial',
+      fontFamily: FONT_BODY,
       color: '#FFFFFF',
       stroke: '#000000',
       strokeThickness: 2,
@@ -49,7 +51,7 @@ export class DevSabhaScene extends Phaser.Scene {
 
     this.add.text(GAME_WIDTH / 2, 56, '\u{1F6D5} Dev Sabha', {
       fontSize: '26px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#2B5EA7',
       stroke: '#FFFFFF',
       strokeThickness: 4,
@@ -57,7 +59,7 @@ export class DevSabhaScene extends Phaser.Scene {
     }).setOrigin(0.5);
     this.add.text(GAME_WIDTH / 2, 82, 'Devta Shrine', {
       fontSize: '12px',
-      fontFamily: 'Arial',
+      fontFamily: FONT_BODY,
       color: '#4A7C59',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5);
@@ -70,13 +72,13 @@ export class DevSabhaScene extends Phaser.Scene {
     this.add.rectangle(GAME_WIDTH / 2, 116, GAME_WIDTH - 40, 46, 0x8B6914, 0.15).setStrokeStyle(1, 0xFFD700, 0.4);
     this.add.text(GAME_WIDTH / 2, 105, `\u{1F525} Streak: ${streak} day${streak === 1 ? '' : 's'}`, {
       fontSize: '13px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#FF8C00',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5);
     this.add.text(GAME_WIDTH / 2, 124, `Next: ${tomorrow.icon} ${tomorrow.devta} in ${timeLeft.hours}h ${timeLeft.minutes}m`, {
       fontSize: '10px',
-      fontFamily: 'Arial',
+      fontFamily: FONT_BODY,
       color: '#666666',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5);
@@ -84,7 +86,7 @@ export class DevSabhaScene extends Phaser.Scene {
     // Milestone markers
     this.add.text(GAME_WIDTH / 2, 148, `3-day \u{1F34E}${streak >= 3 ? '✅' : ''}   7-day \u{1F4AA}${streak >= 7 ? '✅' : ''}   14-day ✨${streak >= 14 ? '✅' : ''}`, {
       fontSize: '9px',
-      fontFamily: 'Arial',
+      fontFamily: FONT_BODY,
       color: '#888888',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5);
@@ -112,7 +114,7 @@ export class DevSabhaScene extends Phaser.Scene {
       }).setOrigin(0.5).setAlpha(collected ? 1 : 0.35);
       this.add.text(cx, cy + 12, challenges[i].devta, {
         fontSize: '8px',
-        fontFamily: 'Arial',
+        fontFamily: FONT_BODY,
         color: collected ? '#8B6914' : '#999999',
         align: 'center',
         wordWrap: { width: cellW - 12 },
@@ -131,7 +133,7 @@ export class DevSabhaScene extends Phaser.Scene {
       const banner = this.add.rectangle(GAME_WIDTH / 2, gridBottom + 20, GAME_WIDTH - 40, 34, 0xFFD700, 0.85);
       const bannerText = this.add.text(GAME_WIDTH / 2, gridBottom + 20, `\u{1F389} ${rewardName} costume unlocked!`, {
         fontSize: '12px',
-        fontFamily: 'Arial Black, Arial',
+        fontFamily: FONT_DISPLAY, fontStyle: '900',
         color: '#333333',
         resolution: TEXT_RESOLUTION,
       }).setOrigin(0.5);
@@ -147,7 +149,7 @@ export class DevSabhaScene extends Phaser.Scene {
     } else {
       this.add.text(GAME_WIDTH / 2, gridBottom + 20, `${collection.filter(Boolean).length}/12 devtas blessed you`, {
         fontSize: '11px',
-        fontFamily: 'Arial',
+        fontFamily: FONT_BODY,
         color: '#666666',
         resolution: TEXT_RESOLUTION,
       }).setOrigin(0.5);
@@ -157,7 +159,7 @@ export class DevSabhaScene extends Phaser.Scene {
     // two readings that cause offence: a "top 12", and "why is our devta missing?"
     this.add.text(GAME_WIDTH / 2, gridBottom + 62, 'Himachal mein hazaaron devi-devta hain.\nYeh Sabha sirf ek jhalak hai. \u{1F64F}', {
       fontSize: '10px',
-      fontFamily: 'Arial',
+      fontFamily: FONT_BODY,
       color: '#555555',
       align: 'center',
       resolution: TEXT_RESOLUTION,

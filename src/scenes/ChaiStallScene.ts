@@ -1,14 +1,18 @@
 import Phaser from 'phaser';
+import { fitCamera } from '../utils/View';
 import {
   GAME_WIDTH,
   GAME_HEIGHT,
   TEXT_RESOLUTION,
   ASSET_SCALE,
+  RENDER_SCALE,
   CHAI_STALL_KADAK_CHAI_COST,
   CHAI_STALL_SIDDU_COST,
   CHAI_STALL_STREAK_DIYA_COST,
   KADAK_CHAI_FLAG_KEY,
   SIDDU_FLAG_KEY,
+  FONT_DISPLAY,
+  FONT_BODY,
 } from '../config';
 import { ScoreManager } from '../utils/ScoreManager';
 import { SoundGenerator } from '../utils/SoundGenerator';
@@ -27,6 +31,7 @@ export class ChaiStallScene extends Phaser.Scene {
   }
 
   create(): void {
+    fitCamera(this);
     const tS = 1 / ASSET_SCALE;
     this.rowRefreshers = [];
 
@@ -37,7 +42,7 @@ export class ChaiStallScene extends Phaser.Scene {
     // Back to menu
     const backBtn = this.add.text(10, 14, '← Menu', {
       fontSize: '14px',
-      fontFamily: 'Arial',
+      fontFamily: FONT_BODY,
       color: '#FFFFFF',
       stroke: '#000000',
       strokeThickness: 2,
@@ -63,7 +68,7 @@ export class ChaiStallScene extends Phaser.Scene {
     // Title
     this.add.text(GAME_WIDTH / 2, 60, '☕ Chai Stall', {
       fontSize: '28px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#2B5EA7',
       stroke: '#FFFFFF',
       strokeThickness: 4,
@@ -71,7 +76,7 @@ export class ChaiStallScene extends Phaser.Scene {
     }).setOrigin(0.5);
     this.add.text(GAME_WIDTH / 2, 88, 'Roadside Dhaba', {
       fontSize: '12px',
-      fontFamily: 'Arial',
+      fontFamily: FONT_BODY,
       color: '#4A7C59',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5);
@@ -80,7 +85,7 @@ export class ChaiStallScene extends Phaser.Scene {
     this.add.rectangle(GAME_WIDTH / 2, 122, GAME_WIDTH - 60, 36, 0x8B6914, 0.15).setStrokeStyle(1, 0xFFD700, 0.4);
     this.walletText = this.add.text(GAME_WIDTH / 2, 122, `\u{1F34E} ${ScoreManager.getWalletApples()} apples`, {
       fontSize: '16px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#FFD700',
       stroke: '#000000',
       strokeThickness: 2,
@@ -90,7 +95,7 @@ export class ChaiStallScene extends Phaser.Scene {
     let y = 168;
     const rowH = 66;
 
-    y = this.buildRow(y, rowH, 'chai-tumbler', 20, 24, 'Kadak Chai', 'Next run: faster start + shield', CHAI_STALL_KADAK_CHAI_COST, () => {
+    y = this.buildRow(y, rowH, 'chai-tumbler', 16, 25, 'Kadak Chai', 'Next run: faster start + shield', CHAI_STALL_KADAK_CHAI_COST, () => {
       return storage.getItem(KADAK_CHAI_FLAG_KEY) === '1';
     }, () => {
       if (!ScoreManager.spendWalletApples(CHAI_STALL_KADAK_CHAI_COST)) return false;
@@ -155,13 +160,13 @@ export class ChaiStallScene extends Phaser.Scene {
 
     this.add.text(60, cy - 12, name, {
       fontSize: '13px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#2B5EA7',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0, 0.5);
     this.add.text(60, cy + 8, description, {
       fontSize: '10px',
-      fontFamily: 'Arial',
+      fontFamily: FONT_BODY,
       color: '#666666',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0, 0.5);
@@ -169,7 +174,7 @@ export class ChaiStallScene extends Phaser.Scene {
     const buyBtn = this.add.rectangle(GAME_WIDTH - 56, cy, 78, 32, 0x27AE60, 1).setInteractive({ useHandCursor: true });
     const buyText = this.add.text(GAME_WIDTH - 56, cy, `\u{1F34E} ${cost}`, {
       fontSize: '12px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#FFFFFF',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5).setDepth(2);
@@ -195,7 +200,7 @@ export class ChaiStallScene extends Phaser.Scene {
       if (isOwned()) return;
       if (!attemptPurchase()) {
         SoundGenerator.playClick();
-        this.cameras.main.shake(150, 0.004);
+        this.cameras.main.shake(150, 0.004 / RENDER_SCALE);
         return;
       }
       SoundGenerator.playPowerUp();

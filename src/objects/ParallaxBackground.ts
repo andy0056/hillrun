@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { GAME_WIDTH, GAME_HEIGHT, GROUND_Y, ASSET_SCALE } from '../config';
+import { GAME_WIDTH, GAME_HEIGHT, GROUND_Y } from '../config';
 
 type ZoneConfig = {
   mountainsFar: string;
@@ -14,13 +14,26 @@ const ZONES: ZoneConfig[] = [
   { mountainsFar: 'mountains-far-spiti', mountainsNear: 'mountains-near-spiti', trees: 'trees-spiti', ground: 'ground-spiti' },
 ];
 
+/** One scrolling strip: where it sits, its depth, and its speed as a fraction of the road's */
+interface LayerDef { key: keyof ZoneConfig; y: number; h: number; depth: number; rate: number }
+
+const LAYERS: LayerDef[] = [
+  { key: 'mountainsFar', y: GROUND_Y - 200, h: 200, depth: -4, rate: 0.1 },
+  { key: 'mountainsNear', y: GROUND_Y - 160, h: 160, depth: -3, rate: 0.3 },
+  { key: 'trees', y: GROUND_Y - 100, h: 120, depth: -2, rate: 0.5 },
+  // rate 1: the road moves exactly with the obstacles standing on it
+  { key: 'ground', y: GROUND_Y, h: GAME_HEIGHT - GROUND_Y, depth: -1, rate: 1 },
+];
+
+const CROSSFADE_MS = 1500;
+
 export class ParallaxBackground {
   private scene: Phaser.Scene;
   private sky: Phaser.GameObjects.TileSprite;
-  private mountainsFar: Phaser.GameObjects.TileSprite;
-  private mountainsNear: Phaser.GameObjects.TileSprite;
-  private trees: Phaser.GameObjects.TileSprite;
-  private ground: Phaser.GameObjects.TileSprite;
+  /** Current zone's strips, in LAYERS order */
+  private layers: Phaser.GameObjects.TileSprite[];
+  /** The previous zone's strips while they fade out; they keep scrolling so nothing freezes */
+  private fading: Array<{ sprite: Phaser.GameObjects.TileSprite; rate: number }> = [];
   private currentZone: number = 0;
 
   // Cloud layer
@@ -35,13 +48,7 @@ export class ParallaxBackground {
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
     this.sky = scene.add.tileSprite(0, 0, GAME_WIDTH, GAME_HEIGHT, 'sky').setOrigin(0, 0).setDepth(-5);
-    this.mountainsFar = scene.add.tileSprite(0, GROUND_Y - 200, GAME_WIDTH, 200, 'mountains-far').setOrigin(0, 0).setDepth(-4);
-    this.mountainsNear = scene.add.tileSprite(0, GROUND_Y - 160, GAME_WIDTH, 160, 'mountains-near').setOrigin(0, 0).setDepth(-3);
-    this.trees = scene.add.tileSprite(0, GROUND_Y - 100, GAME_WIDTH, 120, 'trees').setOrigin(0, 0).setDepth(-2);
-
-    const groundHeight = GAME_HEIGHT - GROUND_Y;
-    const S = 1 / ASSET_SCALE;
-    this.ground = scene.add.tileSprite(0, GROUND_Y, GAME_WIDTH, groundHeight, 'ground').setOrigin(0, 0).setDepth(-1).setTileScale(S, S);
+    this.layers = LAYERS.map(def => this.makeLayer(def, ZONES[0][def.key]));
 
     // Atmospheric depth fog between far and near mountains
     this.depthFog = scene.add.rectangle(
@@ -56,6 +63,24 @@ export class ParallaxBackground {
 
     // Bird silhouettes in Kullu (zone 0)
     this.scheduleBird();
+  }
+
+  /**
+   * Builds one strip. Textures may be painted at 1x or 2x their logical size, so the
+   * tile scale fits the texture's height to the strip: the art always shows at its
+   * logical size, just sharper when it was painted at 2x.
+   */
+  private makeLayer(def: LayerDef, textureKey: string): Phaser.GameObjects.TileSprite {
+    const layer = this.scene.add.tileSprite(0, def.y, GAME_WIDTH, def.h, textureKey)
+      .setOrigin(0, 0).setDepth(def.depth);
+    // (a TileSprite's own .frame is its internal canvas, so ask the texture manager)
+    const s = def.h / this.scene.textures.getFrame(textureKey).height;
+    return layer.setTileScale(s, s);
+  }
+
+  /** Moves a strip left by worldDx world units. tilePositionX counts texture pixels. */
+  private scroll(layer: Phaser.GameObjects.TileSprite, worldDx: number): void {
+    layer.tilePositionX += worldDx / layer.tileScaleX;
   }
 
   private spawnClouds(): void {
@@ -98,14 +123,13 @@ export class ParallaxBackground {
   }
 
   update(speed: number, delta: number): void {
-    const factor = delta / 1000;
-    this.mountainsFar.tilePositionX += speed * 0.1 * factor;
-    this.mountainsNear.tilePositionX += speed * 0.3 * factor;
-    this.trees.tilePositionX += speed * 0.5 * factor;
-    this.ground.tilePositionX += speed * factor;
+    // world units the road (and every obstacle on it) moved this frame
+    const dx = speed * (delta / 1000);
+    LAYERS.forEach((def, i) => this.scroll(this.layers[i], dx * def.rate));
+    for (const f of this.fading) this.scroll(f.sprite, dx * f.rate);
 
     // Clouds scroll independently (slower = depth illusion)
-    const cloudSpeed = speed * 0.05 * factor;
+    const cloudSpeed = dx * 0.05;
     this.clouds.forEach(cloud => {
       cloud.x -= cloudSpeed;
       // Wrap around
@@ -139,7 +163,7 @@ export class ParallaxBackground {
 
   /** Get far mountains reference for speed-reactive opacity */
   getMountainsFar(): Phaser.GameObjects.TileSprite {
-    return this.mountainsFar;
+    return this.layers[0];
   }
 
   /** Transition to a new zone with crossfade */
@@ -148,44 +172,34 @@ export class ParallaxBackground {
     this.currentZone = zone;
     const config = ZONES[zone];
 
-    // Crossfade: create new layers on top, fade in, then swap
-    const groundHeight = GAME_HEIGHT - GROUND_Y;
-    const newMF = this.scene.add.tileSprite(0, GROUND_Y - 200, GAME_WIDTH, 200, config.mountainsFar).setOrigin(0, 0).setDepth(-4).setAlpha(0);
-    const newMN = this.scene.add.tileSprite(0, GROUND_Y - 160, GAME_WIDTH, 160, config.mountainsNear).setOrigin(0, 0).setDepth(-3).setAlpha(0);
-    const newTR = this.scene.add.tileSprite(0, GROUND_Y - 100, GAME_WIDTH, 120, config.trees).setOrigin(0, 0).setDepth(-2).setAlpha(0);
-    const S = 1 / ASSET_SCALE;
-    const newGR = this.scene.add.tileSprite(0, GROUND_Y, GAME_WIDTH, groundHeight, config.ground).setOrigin(0, 0).setDepth(-1).setAlpha(0).setTileScale(S, S);
-
-    // Copy tile positions
-    newMF.tilePositionX = this.mountainsFar.tilePositionX;
-    newMN.tilePositionX = this.mountainsNear.tilePositionX;
-    newTR.tilePositionX = this.trees.tilePositionX;
-    newGR.tilePositionX = this.ground.tilePositionX;
-
-    const oldLayers = [this.mountainsFar, this.mountainsNear, this.trees, this.ground];
-
-    // Fade in new layers
-    this.scene.tweens.add({
-      targets: [newMF, newMN, newTR, newGR],
-      alpha: 1,
-      duration: 1500,
-      ease: 'Linear',
-      onComplete: () => {
-        oldLayers.forEach(l => l.destroy());
-      },
+    // Crossfade: create new layers on top, fade them in while the old ones fade out
+    const oldLayers = this.layers;
+    this.layers = LAYERS.map((def, i) => {
+      const layer = this.makeLayer(def, config[def.key]).setAlpha(0);
+      // Same world offset as the outgoing strip, so the swap does not jump
+      const old = oldLayers[i];
+      layer.tilePositionX = (old.tilePositionX * old.tileScaleX) / layer.tileScaleX;
+      return layer;
     });
 
-    // Fade out old layers
+    const outgoing = oldLayers.map((sprite, i) => ({ sprite, rate: LAYERS[i].rate }));
+    this.fading.push(...outgoing);
+
+    this.scene.tweens.add({
+      targets: this.layers,
+      alpha: 1,
+      duration: CROSSFADE_MS,
+      ease: 'Linear',
+    });
     this.scene.tweens.add({
       targets: oldLayers,
       alpha: 0,
-      duration: 1500,
+      duration: CROSSFADE_MS,
       ease: 'Linear',
+      onComplete: () => {
+        this.fading = this.fading.filter(f => !outgoing.includes(f));
+        oldLayers.forEach(l => l.destroy());
+      },
     });
-
-    this.mountainsFar = newMF;
-    this.mountainsNear = newMN;
-    this.trees = newTR;
-    this.ground = newGR;
   }
 }

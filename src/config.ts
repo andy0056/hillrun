@@ -301,8 +301,31 @@ export const DEATH_CAPTIONS: Record<string, string[]> = {
 // Text resolution (renders text at native device DPI for sharpness)
 export const TEXT_RESOLUTION = Math.min(window.devicePixelRatio || 1, 3);
 
+// Type: the phone's own heavy, rounded faces (SF Pro Rounded on iPhone, Roboto Black on
+// Android, Segoe UI Black on Windows), nothing to download. Arial Black is the last resort.
+export const FONT_DISPLAY = 'ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", system-ui, -apple-system, "Segoe UI", Roboto, "Arial Black", Arial, sans-serif';
+export const FONT_BODY = 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+
 // Asset upscale factor (sprites generated at Nx for high-DPI crispness)
 export const ASSET_SCALE = 2;
+
+// The world is always GAME_WIDTH x GAME_HEIGHT units, but on high-density screens the
+// canvas has RENDER_SCALE device pixels per unit and every camera zooms by the same
+// factor (see utils/View.ts). Without this a 360-wide canvas is stretched about 3x on a
+// phone and every sprite goes soft or blocky. Capped at 2: 3x would quadruple fill cost
+// again for little visible gain on a 6-inch screen. A phone that could not hold a smooth
+// frame rate at 2x is remembered (utils/FrameProbe.ts) and gets 1x from its next launch.
+export const RENDER_1X_KEY = 'hillrun-render-1x';
+function chooseRenderScale(): number {
+  if (typeof window === 'undefined' || (window.devicePixelRatio || 1) < 1.5) return 1;
+  try {
+    if (window.localStorage.getItem(RENDER_1X_KEY) === '1') return 1;
+  } catch {
+    // Storage blocked: assume the phone copes
+  }
+  return 2;
+}
+export const RENDER_SCALE = chooseRenderScale();
 
 // Canonical public address. The apex hillrun.fun 307-redirects to www, so every
 // link the game hands out uses the www host to spare players and link-preview
@@ -328,11 +351,12 @@ export function createGameConfig(scenes: Phaser.Types.Scenes.SceneType[]): Phase
   return {
     type: Phaser.AUTO,
     parent: 'game-container',
-    width: GAME_WIDTH,
-    height: GAME_HEIGHT,
+    width: GAME_WIDTH * RENDER_SCALE,
+    height: GAME_HEIGHT * RENDER_SCALE,
     backgroundColor: '#87CEEB',
-    antialias: false,
-    roundPixels: true,
+    // Smooth, illustrated art: filtered textures, not nearest-neighbour pixels
+    antialias: true,
+    roundPixels: false,
     scale: {
       mode: Phaser.Scale.FIT,
       autoCenter: Phaser.Scale.CENTER_BOTH,

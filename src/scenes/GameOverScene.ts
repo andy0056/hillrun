@@ -1,5 +1,7 @@
 import Phaser from 'phaser';
-import { GAME_WIDTH, GAME_HEIGHT, TEXT_RESOLUTION, ASSET_SCALE, getChallengeScore, ZONE_2_THRESHOLD, ZONE_3_THRESHOLD, DEATH_CAPTIONS, PX_PER_METRE } from '../config';
+import { fitCamera } from '../utils/View';
+import { buttonFace } from '../art/uiArt';
+import { GAME_WIDTH, GAME_HEIGHT, TEXT_RESOLUTION, ASSET_SCALE, getChallengeScore, ZONE_2_THRESHOLD, ZONE_3_THRESHOLD, DEATH_CAPTIONS, PX_PER_METRE, FONT_DISPLAY, FONT_BODY } from '../config';
 import { ScoreManager } from '../utils/ScoreManager';
 import { SoundGenerator } from '../utils/SoundGenerator';
 import { renderScoreCard, renderDeathMemeCard, SCORE_CARD_FILENAME, KHATAM_CARD_FILENAME } from '../utils/ScoreCardGenerator';
@@ -62,6 +64,7 @@ export class GameOverScene extends Phaser.Scene {
     /** Daily road: today's best after this run (null for an older road from a link). */
     rastaRecord?: RastaRecord | null;
   }): void {
+    fitCamera(this);
     const tS = 1 / ASSET_SCALE;
     const score = data.score;
     const challenge = getChallengeScore();
@@ -130,7 +133,7 @@ export class GameOverScene extends Phaser.Scene {
     // Game Over title
     this.add.text(GAME_WIDTH / 2, 120, 'GAME OVER', {
       fontSize: '36px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#FF4444',
       stroke: '#000000',
       strokeThickness: 4,
@@ -145,7 +148,7 @@ export class GameOverScene extends Phaser.Scene {
       if (rasta.targetM !== null && rastaBeaten) {
         pulse(this.add.text(GAME_WIDTH / 2, 165, '\u{1F389} CHALLENGE PAAR!', {
           fontSize: '16px',
-          fontFamily: 'Arial Black, Arial',
+          fontFamily: FONT_DISPLAY, fontStyle: '900',
           color: '#44FF44',
           stroke: '#000000',
           strokeThickness: 2,
@@ -154,14 +157,14 @@ export class GameOverScene extends Phaser.Scene {
       } else if (rasta.targetM !== null) {
         this.add.text(GAME_WIDTH / 2, 165, `\u{1F624} So close! ${formatMetres(rasta.targetM)} m paar karna tha`, {
           fontSize: '12px',
-          fontFamily: 'Arial',
+          fontFamily: FONT_BODY,
           color: '#FFA500',
           resolution: TEXT_RESOLUTION,
         }).setOrigin(0.5);
       } else {
         this.add.text(GAME_WIDTH / 2, 165, `\u{1F3D4}\uFE0F ${rastaTitle(rasta.istDay, todayIstDay())}`, {
           fontSize: '14px',
-          fontFamily: 'Arial Black, Arial',
+          fontFamily: FONT_DISPLAY, fontStyle: '900',
           color: '#FFE08A',
           stroke: '#000000',
           strokeThickness: 2,
@@ -172,7 +175,7 @@ export class GameOverScene extends Phaser.Scene {
       if (score >= challenge) {
         const challengeText = this.add.text(GAME_WIDTH / 2, 165, '\u{1F389} CHALLENGE BEATEN!', {
           fontSize: '16px',
-          fontFamily: 'Arial Black, Arial',
+          fontFamily: FONT_DISPLAY, fontStyle: '900',
           color: '#44FF44',
           stroke: '#000000',
           strokeThickness: 2,
@@ -190,7 +193,7 @@ export class GameOverScene extends Phaser.Scene {
       } else {
         this.add.text(GAME_WIDTH / 2, 165, `\u{1F624} So close! Beat ${challenge} next time!`, {
           fontSize: '12px',
-          fontFamily: 'Arial',
+          fontFamily: FONT_BODY,
           color: '#FFA500',
           resolution: TEXT_RESOLUTION,
         }).setOrigin(0.5);
@@ -203,7 +206,7 @@ export class GameOverScene extends Phaser.Scene {
     // Score (distance on the daily road)
     this.add.text(GAME_WIDTH / 2, 215, rasta ? `${formatMetres(runMetres)} m` : `Score: ${score}`, {
       fontSize: '28px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#FFFFFF',
       stroke: '#000000',
       strokeThickness: 2,
@@ -220,7 +223,7 @@ export class GameOverScene extends Phaser.Scene {
       if (rastaRecord && rastaRecord.newBest && rastaRecord.runs > 1) {
         pulse(this.add.text(GAME_WIDTH / 2, 255, '\u{1F3C6} AAJ KA NAYA BEST! \u{1F3C6}', {
           fontSize: '18px',
-          fontFamily: 'Arial Black, Arial',
+          fontFamily: FONT_DISPLAY, fontStyle: '900',
           color: '#FFD700',
           stroke: '#000000',
           strokeThickness: 2,
@@ -232,7 +235,7 @@ export class GameOverScene extends Phaser.Scene {
           : `${rastaName(rasta.istDay)} \u00B7 Score ${score}`;
         this.add.text(GAME_WIDTH / 2, 255, line, {
           fontSize: '15px',
-          fontFamily: 'Arial',
+          fontFamily: FONT_BODY,
           color: '#CCCCCC',
           resolution: TEXT_RESOLUTION,
         }).setOrigin(0.5);
@@ -240,7 +243,7 @@ export class GameOverScene extends Phaser.Scene {
     } else if (isNewBest) {
       const newBestText = this.add.text(GAME_WIDTH / 2, 255, '\u{1F3C6} NEW BEST! \u{1F3C6}', {
         fontSize: '18px',
-        fontFamily: 'Arial Black, Arial',
+        fontFamily: FONT_DISPLAY, fontStyle: '900',
         color: '#FFD700',
         stroke: '#000000',
         strokeThickness: 2,
@@ -259,7 +262,7 @@ export class GameOverScene extends Phaser.Scene {
     } else {
       this.add.text(GAME_WIDTH / 2, 255, `Best: ${best}`, {
         fontSize: '16px',
-        fontFamily: 'Arial',
+        fontFamily: FONT_BODY,
         color: '#CCCCCC',
         resolution: TEXT_RESOLUTION,
       }).setOrigin(0.5);
@@ -269,7 +272,7 @@ export class GameOverScene extends Phaser.Scene {
     const tip = DEATH_TIPS[deathCause] || DEATH_TIPS['pothole'];
     this.add.text(GAME_WIDTH / 2, 285, tip, {
       fontSize: '11px',
-      fontFamily: 'Arial',
+      fontFamily: FONT_BODY,
       color: '#FFD700',
       stroke: '#000000',
       strokeThickness: 1,
@@ -288,7 +291,7 @@ export class GameOverScene extends Phaser.Scene {
         const streakStr = streak > 1 ? ` \u{1F525}${streak} streak!` : '';
         const chText = this.add.text(GAME_WIDTH / 2, 305, `\u{1F64F} ${chInfo.devta} ka aashirwad mila!${streakStr}`, {
           fontSize: '12px',
-          fontFamily: 'Arial Black, Arial',
+          fontFamily: FONT_DISPLAY, fontStyle: '900',
           color: '#44FF44',
           stroke: '#000000',
           strokeThickness: 2,
@@ -305,7 +308,7 @@ export class GameOverScene extends Phaser.Scene {
         // so do not tell the player to try again.
         this.add.text(GAME_WIDTH / 2, 305, `\u2705 Aaj ka challenge poora \u2014 kal naya!`, {
           fontSize: '10px',
-          fontFamily: 'Arial',
+          fontFamily: FONT_BODY,
           color: '#9BE7A0',
           resolution: TEXT_RESOLUTION,
         }).setOrigin(0.5);
@@ -313,7 +316,7 @@ export class GameOverScene extends Phaser.Scene {
       } else if (chProgress) {
         this.add.text(GAME_WIDTH / 2, 305, `\u{1F3AF} ${chInfo.title}: ${chProgress.current}/${chProgress.target} \u2014 try again!`, {
           fontSize: '10px',
-          fontFamily: 'Arial',
+          fontFamily: FONT_BODY,
           color: '#FFD700',
           resolution: TEXT_RESOLUTION,
         }).setOrigin(0.5);
@@ -325,13 +328,12 @@ export class GameOverScene extends Phaser.Scene {
     this.add.tileSprite(GAME_WIDTH / 2 - 80, 310 + retryOffset, 160, 6, 'kullu-border').setOrigin(0, 0).setAlpha(0.5).setTileScale(tS, tS);
 
     // ─── TAP TO RETRY — large, prominent, pulsing ───
-    this.add.rectangle(GAME_WIDTH / 2 + 2, 350 + retryOffset, 220, 54, 0x1A3D6E, 0.4);
-    const retryBtn = this.add.rectangle(GAME_WIDTH / 2, 348 + retryOffset, 220, 54, 0x27AE60, 1)
+    const retryFace = buttonFace(this, GAME_WIDTH / 2, 348 + retryOffset, 220, 54, 0x27AE60, { radius: 18 });
+    const retryBtn = this.add.rectangle(GAME_WIDTH / 2, 348 + retryOffset, 220, 54, 0x27AE60, 0)
       .setInteractive({ useHandCursor: true });
-    this.add.rectangle(GAME_WIDTH / 2, 348 + retryOffset, 222, 56, 0xFFFFFF, 0.2);
     const retryText = this.add.text(GAME_WIDTH / 2, 348 + retryOffset, '\u25B6  TAP TO RETRY', {
       fontSize: '20px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#FFFFFF',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5).setDepth(2);
@@ -340,6 +342,7 @@ export class GameOverScene extends Phaser.Scene {
     this.tweens.add({
       targets: [retryBtn, retryText],
       scaleX: 1.05,
+      onUpdate: () => retryFace.setScale(retryBtn.scaleX / ASSET_SCALE, retryBtn.scaleY / ASSET_SCALE),
       scaleY: 1.05,
       duration: 600,
       yoyo: true,
@@ -360,7 +363,7 @@ export class GameOverScene extends Phaser.Scene {
     // Menu button (top-left)
     const menuBtn = this.add.text(10, 14, '☰ Menu', {
       fontSize: '14px',
-      fontFamily: 'Arial',
+      fontFamily: FONT_BODY,
       color: '#FFFFFF',
       stroke: '#000000',
       strokeThickness: 2,
@@ -424,12 +427,12 @@ export class GameOverScene extends Phaser.Scene {
     // mistaken for the retry button above it.
     const waY = 411 + retryOffset;
     const waW = 240;
-    this.add.rectangle(GAME_WIDTH / 2, waY + 3, waW, 48, 0x128C7E, 1);
-    const waBtn = this.add.rectangle(GAME_WIDTH / 2, waY, waW, 48, 0x25D366, 1)
+    buttonFace(this, GAME_WIDTH / 2, waY, waW, 48, 0x25D366, { radius: 16 });
+    const waBtn = this.add.rectangle(GAME_WIDTH / 2, waY, waW, 48, 0x25D366, 0)
       .setInteractive({ useHandCursor: true });
     const waLabel = this.add.text(GAME_WIDTH / 2, waY, '\u{1F4AC} WhatsApp pe challenge karo', {
       fontSize: '14px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY,
       fontStyle: 'bold',
       color: '#06281F',
       resolution: TEXT_RESOLUTION,
@@ -461,11 +464,12 @@ export class GameOverScene extends Phaser.Scene {
     // Secondary row
     const rowY = 461 + retryOffset;
     const smallButton = (x: number, text: string, color: number): Phaser.GameObjects.Rectangle => {
-      const btn = this.add.rectangle(x, rowY, 100, 34, color, 1)
+      buttonFace(this, x, rowY, 100, 34, color, { radius: 10 });
+      const btn = this.add.rectangle(x, rowY, 100, 34, color, 0)
         .setInteractive({ useHandCursor: true });
       const label = this.add.text(x, rowY, text, {
         fontSize: '11px',
-        fontFamily: 'Arial Black, Arial',
+        fontFamily: FONT_DISPLAY,
         fontStyle: 'bold',
         color: '#FFFFFF',
         resolution: TEXT_RESOLUTION,
@@ -480,7 +484,7 @@ export class GameOverScene extends Phaser.Scene {
     // One line under the row confirms copy and save.
     const statusText = this.add.text(GAME_WIDTH / 2, 491 + retryOffset, '', {
       fontSize: '11px',
-      fontFamily: 'Arial',
+      fontFamily: FONT_BODY,
       color: '#9BE7A7',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5);
@@ -547,7 +551,7 @@ export class GameOverScene extends Phaser.Scene {
       const linkY = 510 + retryOffset;
       const chromeLink = this.add.text(GAME_WIDTH / 2, linkY, 'Chrome mein khelo: wahan card share aur save hota hai \u2197', {
         fontSize: '11px',
-        fontFamily: 'Arial',
+        fontFamily: FONT_BODY,
         color: '#9FD3FF',
         resolution: TEXT_RESOLUTION,
       }).setOrigin(0.5).setPadding(10, 5, 10, 5).setInteractive({ useHandCursor: true });
@@ -569,7 +573,7 @@ export class GameOverScene extends Phaser.Scene {
       const badgeStr = newBadges.map(b => `${b.icon} ${b.name}`).join('  ');
       const newBadgeText = this.add.text(GAME_WIDTH / 2, badgeY, badgeStr, {
         fontSize: '11px',
-        fontFamily: 'Arial Black, Arial',
+        fontFamily: FONT_DISPLAY, fontStyle: '900',
         color: '#FFD700',
         stroke: '#000000',
         strokeThickness: 2,
@@ -589,7 +593,7 @@ export class GameOverScene extends Phaser.Scene {
     // Badge count
     this.add.text(GAME_WIDTH / 2, badgeY + 17, `Badges: ${unlockedBadges.length}/${totalBadges}`, {
       fontSize: '10px',
-      fontFamily: 'Arial',
+      fontFamily: FONT_BODY,
       color: '#AAAAAA',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5);
@@ -597,14 +601,14 @@ export class GameOverScene extends Phaser.Scene {
     // Controls reminder
     this.add.text(GAME_WIDTH / 2, GAME_HEIGHT - 50, 'Tap to jump \u00B7 Swipe \u2193 to slide', {
       fontSize: '10px',
-      fontFamily: 'Arial',
+      fontFamily: FONT_BODY,
       color: '#888888',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5);
 
     this.add.text(GAME_WIDTH / 2, GAME_HEIGHT - 34, 'Collect apples to revive \u00B7 Grab power-ups!', {
       fontSize: '10px',
-      fontFamily: 'Arial',
+      fontFamily: FONT_BODY,
       color: '#888888',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5);

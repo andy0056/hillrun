@@ -1,4 +1,6 @@
 import Phaser from 'phaser';
+import { fitCamera, viewZoom, nudgeCamera, pointerWorldY } from '../utils/View';
+import { FrameProbe } from '../utils/FrameProbe';
 import {
   GAME_WIDTH,
   GAME_HEIGHT,
@@ -54,6 +56,8 @@ import {
   STREAK_TRAIL_INTERVAL,
   getChallengeScore,
   PX_PER_METRE,
+  FONT_DISPLAY,
+  FONT_BODY,
 } from '../config';
 import { Player } from '../objects/Player';
 import { Obstacle, ObstacleType } from '../objects/Obstacle';
@@ -252,6 +256,7 @@ export class GameScene extends Phaser.Scene {
   private trailBuffTimer!: number;
 
   // What this run is: endless, or a day's road (set in init() from the start data)
+  private frameProbe!: FrameProbe;
   private runSpec: RunSpec = ENDLESS_RUN;
   // Aaj ka Rasta: the day's road, and items read from it that are not on screen yet
   private course!: Course | null;
@@ -270,6 +275,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   create(): void {
+    fitCamera(this);
+    this.frameProbe = new FrameProbe();
     // The revive prompt pauses the scene clock; make sure no run can start with it stopped
     this.time.paused = false;
 
@@ -392,7 +399,7 @@ export class GameScene extends Phaser.Scene {
       // A press on a button (mute, Revive) belongs to that button. Without this
       // the tap that revives the runner would also make them jump on release.
       if (over.length > 0) return;
-      this.pointerStartY = pointer.y;
+      this.pointerStartY = pointerWorldY(pointer);
       this.pointerStartTime = Date.now();
       this.pressedPointers.add(pointer.id);
     });
@@ -402,7 +409,7 @@ export class GameScene extends Phaser.Scene {
       // dismiss a first-timer's "Tap to jump!" hint before they had read it.
       const pressedHere = this.pressedPointers.delete(pointer.id);
       if (!pressedHere || this.isGameOver || this.showingRevivePrompt) return;
-      const dy = pointer.y - this.pointerStartY;
+      const dy = pointerWorldY(pointer) - this.pointerStartY;
       const dt = Date.now() - this.pointerStartTime;
       if (dy > 40 && dt < 300) {
         this.player.slide();
@@ -431,7 +438,7 @@ export class GameScene extends Phaser.Scene {
     // HUD
     this.scoreText = this.add.text(10, 12, 'Score: 0', {
       fontSize: '16px',
-      fontFamily: 'Arial',
+      fontFamily: FONT_BODY,
       color: '#FFFFFF',
       stroke: '#000000',
       strokeThickness: 3,
@@ -444,7 +451,7 @@ export class GameScene extends Phaser.Scene {
       : `Best: ${ScoreManager.getBestScore()}`;
     this.bestText = this.add.text(GAME_WIDTH - 40, 12, bestLabel, {
       fontSize: '14px',
-      fontFamily: 'Arial',
+      fontFamily: FONT_BODY,
       color: '#FFFFFF',
       stroke: '#000000',
       strokeThickness: 3,
@@ -469,7 +476,7 @@ export class GameScene extends Phaser.Scene {
     // Combo text (hidden until combo > 1)
     this.comboText = this.add.text(10, 32, '', {
       fontSize: '14px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#FFD700',
       stroke: '#000000',
       strokeThickness: 2,
@@ -479,7 +486,7 @@ export class GameScene extends Phaser.Scene {
     // Apple count HUD
     this.appleText = this.add.text(10, 50, '🍎 0', {
       fontSize: '12px',
-      fontFamily: 'Arial',
+      fontFamily: FONT_BODY,
       color: '#FF6666',
       stroke: '#000000',
       strokeThickness: 2,
@@ -489,7 +496,7 @@ export class GameScene extends Phaser.Scene {
     // Shield indicator (hidden until shielded)
     this.shieldText = this.add.text(GAME_WIDTH / 2, 12, '🛡️ SHAWL SHIELD', {
       fontSize: '12px',
-      fontFamily: 'Arial',
+      fontFamily: FONT_BODY,
       color: '#66CCFF',
       stroke: '#000000',
       strokeThickness: 2,
@@ -502,7 +509,7 @@ export class GameScene extends Phaser.Scene {
       const prog = this.challengeTracker.getProgress();
       this.challengeHud = this.add.text(GAME_WIDTH / 2, 28, `\u{1F3AF} ${prog.current}/${prog.target}`, {
         fontSize: '10px',
-        fontFamily: 'Arial',
+        fontFamily: FONT_BODY,
         color: '#FFD700',
         stroke: '#000000',
         strokeThickness: 2,
@@ -619,7 +626,7 @@ export class GameScene extends Phaser.Scene {
     // up on, so the start-of-run bubble does not cover it.
     this.hintText = this.add.text(GAME_WIDTH / 2, GROUND_Y - 140, 'Tap to jump!', {
       fontSize: '16px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#FFFFFF',
       stroke: '#000000',
       strokeThickness: 3,
@@ -679,7 +686,7 @@ export class GameScene extends Phaser.Scene {
 
     const label = this.add.text(0, 0, 'Swipe down to slide!', {
       fontSize: '16px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#FFFFFF',
       stroke: '#000000',
       strokeThickness: 3,
@@ -765,6 +772,7 @@ export class GameScene extends Phaser.Scene {
     if (this.isGameOver || this.showingRevivePrompt) return;
 
     this.runTimeMs += delta;
+    this.frameProbe.tick(this.runTimeMs);
 
     // Road Director's pressure/breather clock
     this.roadDirector.update(delta);
@@ -807,7 +815,7 @@ export class GameScene extends Phaser.Scene {
     if (this.currentSpeed > 350) {
       const swayAmount = ((this.currentSpeed - 350) / 150) * 1.5; // 0-1.5px
       const sway = Math.sin(Date.now() / 400) * swayAmount;
-      this.cameras.main.setScroll(0, sway);
+      nudgeCamera(this, 0, sway);
     }
 
     // Speed-reactive far mountain opacity (motion blur hint)
@@ -900,9 +908,9 @@ export class GameScene extends Phaser.Scene {
       // The way back is chained on the completion event: asked for from the
       // zoom's own update callback, Phaser refuses it (the effect still counts as
       // running) and the camera would stay at 1.02 for the rest of the run.
-      this.cameras.main.zoomTo(1.02, 300, 'Sine.easeOut');
+      this.cameras.main.zoomTo(viewZoom(1.02), 300, 'Sine.easeOut');
       this.cameras.main.once(Phaser.Cameras.Scene2D.Events.ZOOM_COMPLETE, () => {
-        if (!this.isGameOver) this.cameras.main.zoomTo(1, 300, 'Sine.easeIn');
+        if (!this.isGameOver) this.cameras.main.zoomTo(viewZoom(1), 300, 'Sine.easeIn');
       });
 
       // Himachali zone bubble + vocal whoop
@@ -945,7 +953,12 @@ export class GameScene extends Phaser.Scene {
     const isOnGround = body.blocked.down || body.touching.down;
     if (this.wasAirborne && isOnGround) {
       this.player.land();
-      this.player.squashLand();
+      if (this.player.consumeBufferedJump() && !this.player.isSliding) {
+        this.player.jump();
+        this.player.squashJump();
+      } else {
+        this.player.squashLand();
+      }
       this.effects.emitJumpBurst(this.player.x);
       Haptic.light(25);
     }
@@ -1379,7 +1392,7 @@ export class GameScene extends Phaser.Scene {
       (sprite.body as Phaser.Physics.Arcade.Body).setAllowGravity(false);
       const label = this.add.text(x, GROUND_Y - 52, target.label, {
         fontSize: '11px',
-        fontFamily: 'Arial Black, Arial',
+        fontFamily: FONT_DISPLAY, fontStyle: '900',
         color: '#FFE08A',
         stroke: '#000000',
         strokeThickness: 3,
@@ -1517,7 +1530,7 @@ export class GameScene extends Phaser.Scene {
       .setInteractive({ useHandCursor: true }).setDepth(19);
     const reviveText = this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 10, `Revive? (${REVIVE_COST} 🍎)`, {
       fontSize: '16px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#FFFFFF',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5).setDepth(20);
@@ -1526,7 +1539,7 @@ export class GameScene extends Phaser.Scene {
     let countdown = 3;
     const countdownText = this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 30, `${countdown}`, {
       fontSize: '20px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#FFFFFF',
       stroke: '#000000',
       strokeThickness: 2,
@@ -1701,7 +1714,7 @@ export class GameScene extends Phaser.Scene {
     const rastaRecord = this.runSpec.mode === 'rasta' ? recordRastaRun(this.runSpec.istDay, runMetres) : null;
 
     // force: replaces a zone-change zoom pulse if one happens to be running
-    this.cameras.main.zoomTo(1.4, 600, 'Sine.easeInOut', true);
+    this.cameras.main.zoomTo(viewZoom(1.4), 600, 'Sine.easeInOut', true);
     // Scroll camera to center on player
     this.cameras.main.pan(this.player.x, this.player.y, 600, 'Sine.easeInOut');
 
@@ -1782,7 +1795,7 @@ export class GameScene extends Phaser.Scene {
       }
 
       // Reset camera zoom before transition
-      this.cameras.main.setZoom(1);
+      this.cameras.main.setZoom(viewZoom(1));
       this.cameras.main.resetFX();
 
       this.cameras.main.fadeOut(400, 0, 0, 0);

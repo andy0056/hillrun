@@ -1,5 +1,10 @@
 import Phaser from 'phaser';
-import { AssetGenerator } from '../utils/AssetGenerator';
+import { fitCamera } from '../utils/View';
+import { bakeArt } from '../art/ArtKit';
+import { runnerArt } from '../art/runnerArt';
+import { sceneryArt } from '../art/sceneryArt';
+import { hazardArt } from '../art/hazardArt';
+import { pickupArt } from '../art/pickupArt';
 import { SoundGenerator } from '../utils/SoundGenerator';
 import { Haptic } from '../utils/HapticManager';
 
@@ -9,6 +14,7 @@ export class BootScene extends Phaser.Scene {
   }
 
   create(): void {
+    fitCamera(this);
     void this.boot();
   }
 
@@ -42,11 +48,10 @@ export class BootScene extends Phaser.Scene {
 
     // The progress shown while a step runs, then the step itself.
     const steps: Array<{ pct: number; label: string; run: () => void }> = [
-      { pct: 5, label: 'Generating sprites...', run: () => AssetGenerator.generateCoreSprites(this) },
-      { pct: 30, label: 'Building world...', run: () => AssetGenerator.generateBackgrounds(this) },
-      { pct: 60, label: 'Adding details...', run: () => AssetGenerator.generateExtras(this) },
-      // Upscale for high-DPI
-      { pct: 80, label: 'Polishing...', run: () => AssetGenerator.finalizeTextures(this) },
+      // Every texture is painted in code (src/art), so nothing is downloaded
+      { pct: 5, label: 'Painting the runner...', run: () => bakeArt(this, runnerArt()) },
+      { pct: 30, label: 'Painting the valley...', run: () => bakeArt(this, sceneryArt()) },
+      { pct: 60, label: 'Adding details...', run: () => { bakeArt(this, hazardArt()); bakeArt(this, pickupArt()); } },
       { pct: 95, label: 'Almost ready...', run: () => { SoundGenerator.init(); Haptic.init(); } },
     ];
 

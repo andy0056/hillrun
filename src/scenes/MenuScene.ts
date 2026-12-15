@@ -1,5 +1,7 @@
 import Phaser from 'phaser';
-import { GAME_WIDTH, GAME_HEIGHT, TEXT_RESOLUTION, ASSET_SCALE, getChallengeScore } from '../config';
+import { fitCamera } from '../utils/View';
+import { buttonFace, panelFace } from '../art/uiArt';
+import { GAME_WIDTH, GAME_HEIGHT, TEXT_RESOLUTION, ASSET_SCALE, getChallengeScore, FONT_DISPLAY, FONT_BODY } from '../config';
 import { ScoreManager } from '../utils/ScoreManager';
 import { SoundGenerator } from '../utils/SoundGenerator';
 import { CostumeManager, COSTUMES, CostumeDef } from '../utils/CostumeManager';
@@ -13,7 +15,8 @@ import { RunSpec, ENDLESS_RUN, getRastaLink, useUpRastaLink, getTodayBest, today
 import { rastaName, rastaTitle } from '../sim/rastaDay';
 
 // The run cycle as suffixes on a costume's texture prefix, in the order Player animates them
-const RUN_CYCLE = ['-run-0', '-run-1', '-run-2', '-run-1'];
+// Same stride order as the in-game run animation (Player.ts)
+const RUN_CYCLE = ['-run-0', '-run-1', '-run-3', '-run-2', '-run-4', '-run-5'];
 // How long after the menu opens the install chip ignores presses (see create())
 const INSTALL_GUARD_MS = 500;
 
@@ -49,6 +52,7 @@ export class MenuScene extends Phaser.Scene {
   }
 
   create(): void {
+    fitCamera(this);
     const S = ASSET_SCALE;
     const tS = 1 / S;
 
@@ -110,11 +114,10 @@ export class MenuScene extends Phaser.Scene {
     // The visible pill is 28 high; this unseen rectangle gives it a 44-high touch target
     const installHit = this.add.rectangle(84, 30, 152, 44, 0x000000, 0)
       .setInteractive({ useHandCursor: true }).setDepth(5);
-    const installBg = this.add.rectangle(84, 26, 148, 28, 0x2B5EA7, 0.92)
-      .setStrokeStyle(1, 0xFFFFFF, 0.7).setDepth(5);
+    const installBg = buttonFace(this, 84, 26, 148, 28, 0x2B5EA7, { radius: 14 }).setDepth(5);
     const installText = this.add.text(84, 26, '\u{1F4F2} Phone pe lagao', {
       fontSize: '11px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#FFFFFF',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5).setDepth(6);
@@ -158,7 +161,7 @@ export class MenuScene extends Phaser.Scene {
     // Title
     this.add.text(GAME_WIDTH / 2, 86 + headerY, 'HILL RUN', {
       fontSize: '44px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#2B5EA7',
       stroke: '#FFFFFF',
       strokeThickness: 6,
@@ -168,7 +171,7 @@ export class MenuScene extends Phaser.Scene {
     // Title shadow for depth
     this.add.text(GAME_WIDTH / 2 + 2, 88 + headerY, 'HILL RUN', {
       fontSize: '44px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#1A3D6E',
       stroke: '#1A3D6E',
       strokeThickness: 6,
@@ -178,7 +181,7 @@ export class MenuScene extends Phaser.Scene {
     // Subtitle
     this.add.text(GAME_WIDTH / 2, 128 + headerY, 'A Himachal Adventure — Devbhoomi', {
       fontSize: '12px',
-      fontFamily: 'Arial',
+      fontFamily: FONT_BODY,
       color: '#4A7C59',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5);
@@ -196,7 +199,7 @@ export class MenuScene extends Phaser.Scene {
 
     const costumeNameText = this.add.text(GAME_WIDTH / 2, costumeY + 44, '', {
       fontSize: '10px',
-      fontFamily: 'Arial',
+      fontFamily: FONT_BODY,
       color: '#666666',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5, 0);
@@ -212,7 +215,7 @@ export class MenuScene extends Phaser.Scene {
       runner.setDisplaySize(32 * 1.4, 48 * 1.4);
     };
     this.time.addEvent({
-      delay: 125,
+      delay: 80,
       loop: true,
       callback: () => {
         runFrame++;
@@ -275,7 +278,7 @@ export class MenuScene extends Phaser.Scene {
     if (headline !== null) {
       challengeHeadline = this.add.text(GAME_WIDTH / 2, 271, headline, {
         fontSize: '22px',
-        fontFamily: 'Arial Black, Arial',
+        fontFamily: FONT_DISPLAY, fontStyle: '900',
         color: '#FFD700',
         stroke: '#000000',
         strokeThickness: 4,
@@ -296,21 +299,23 @@ export class MenuScene extends Phaser.Scene {
     }
 
     // Play button — rounded look with shadow
-    const btnShadow = this.add.rectangle(GAME_WIDTH / 2 + 2, playY + 2, 160, 50, 0x1A3D6E, 0.4);
-    const btn = this.add.rectangle(GAME_WIDTH / 2, playY, 160, 50, 0x2B5EA7, 1)
+    // The rectangle is the hit area; the rounded face is what shows
+    const btnShadow = buttonFace(this, GAME_WIDTH / 2, playY, 160, 50, 0x2B5EA7, { radius: 16 });
+    const btn = this.add.rectangle(GAME_WIDTH / 2, playY, 160, 50, 0x2B5EA7, 0)
       .setInteractive({ useHandCursor: true });
-    this.add.rectangle(GAME_WIDTH / 2, playY, 162, 52, 0xFFFFFF, 0.2);
     const btnText = this.add.text(GAME_WIDTH / 2, playY, '▶  PLAY', {
       fontSize: '24px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#FFFFFF',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5).setDepth(2);
 
     // Pulse animation on play button
     this.tweens.add({
-      targets: [btn, btnShadow, btnText],
+      targets: [btn, btnText],
       scaleX: 1.04,
+      // The face is a half-scale texture, so it follows the hit area rather than tweening to 1.04
+      onUpdate: () => btnShadow.setScale(btn.scaleX / ASSET_SCALE, btn.scaleY / ASSET_SCALE),
       scaleY: 1.04,
       duration: 800,
       yoyo: true,
@@ -323,7 +328,7 @@ export class MenuScene extends Phaser.Scene {
     if (best > 0) {
       this.add.text(GAME_WIDTH / 2, bestY, `\u{1F3C6} Best: ${best}`, {
         fontSize: '16px',
-        fontFamily: 'Arial',
+        fontFamily: FONT_BODY,
         color: '#5A5A5A',
         resolution: TEXT_RESOLUTION,
       }).setOrigin(0.5);
@@ -333,13 +338,12 @@ export class MenuScene extends Phaser.Scene {
     const todayBest = getTodayBest();
     const rastaW = 250;
     const rastaH = 40;
-    this.add.rectangle(GAME_WIDTH / 2 + 2, rastaY + 2, rastaW, rastaH, 0x3B2A10, 0.35);
-    const rastaBtn = this.add.rectangle(GAME_WIDTH / 2, rastaY, rastaW, rastaH, 0xC0392B, 1)
+    buttonFace(this, GAME_WIDTH / 2, rastaY, rastaW, rastaH, 0xC0392B, { rim: 0xFFD34D, radius: 12 });
+    const rastaBtn = this.add.rectangle(GAME_WIDTH / 2, rastaY, rastaW, rastaH, 0xC0392B, 0)
       .setInteractive({ useHandCursor: true });
-    this.add.rectangle(GAME_WIDTH / 2, rastaY, rastaW, rastaH, 0xFFD700, 0).setStrokeStyle(2, 0xFFD700, 0.8);
     const rastaTitleText = this.add.text(GAME_WIDTH / 2, rastaY - 7, `\u{1F3D4}\uFE0F ${rastaTitle(today, today)}`, {
       fontSize: '14px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#FFFFFF',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5).setDepth(2);
@@ -349,7 +353,7 @@ export class MenuScene extends Phaser.Scene {
       : 'Sabke liye ek hi rasta \u00B7 kitna door jaoge?';
     const rastaSubText = this.add.text(GAME_WIDTH / 2, rastaY + 10, rastaSub, {
       fontSize: '10px',
-      fontFamily: 'Arial',
+      fontFamily: FONT_BODY,
       color: '#FFE9B0',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5).setDepth(2);
@@ -361,9 +365,9 @@ export class MenuScene extends Phaser.Scene {
     const streak = getDailyStreak();
 
     // Amber/gold background card — tappable, opens the Dev Sabha shrine
-    const dailyCard = this.add.rectangle(GAME_WIDTH / 2, dailyY, GAME_WIDTH - 40, 48, 0x8B6914, 0.15)
+    panelFace(this, GAME_WIDTH / 2, dailyY, GAME_WIDTH - 40, 48, 0x5A3E0A, 0.22, 0xFFD34D);
+    const dailyCard = this.add.rectangle(GAME_WIDTH / 2, dailyY, GAME_WIDTH - 40, 48, 0x8B6914, 0)
       .setInteractive({ useHandCursor: true });
-    this.add.rectangle(GAME_WIDTH / 2, dailyY, GAME_WIDTH - 40, 48, 0xFFD700, 0).setStrokeStyle(1, 0xFFD700, 0.4);
     dailyCard.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       pointer.event.stopPropagation();
       SoundGenerator.playClick();
@@ -373,7 +377,7 @@ export class MenuScene extends Phaser.Scene {
     // Devta icon + name
     this.add.text(GAME_WIDTH / 2, dailyY - 12, `${daily.icon} ${daily.devta}'s Challenge`, {
       fontSize: '11px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: dailyDone ? '#44FF44' : '#FFD700',
       stroke: '#000000',
       strokeThickness: 1,
@@ -384,7 +388,7 @@ export class MenuScene extends Phaser.Scene {
     const descText = dailyDone ? `✅ ${daily.title} — Completed!` : `${daily.title}: ${daily.description}`;
     this.add.text(GAME_WIDTH / 2, dailyY + 8, descText, {
       fontSize: '10px',
-      fontFamily: 'Arial',
+      fontFamily: FONT_BODY,
       color: dailyDone ? '#AAFFAA' : '#FFFFFF',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5);
@@ -393,7 +397,7 @@ export class MenuScene extends Phaser.Scene {
     if (streak > 1) {
       this.add.text(GAME_WIDTH - 30, dailyY, `\u{1F525}${streak}`, {
         fontSize: '12px',
-        fontFamily: 'Arial Black, Arial',
+        fontFamily: FONT_DISPLAY, fontStyle: '900',
         color: '#FF8C00',
         resolution: TEXT_RESOLUTION,
       }).setOrigin(0.5);
@@ -402,7 +406,7 @@ export class MenuScene extends Phaser.Scene {
     // Shrine hint
     this.add.text(GAME_WIDTH / 2, dailyY + 22, '\u{1F6D5} tap for Dev Sabha shrine', {
       fontSize: '8px',
-      fontFamily: 'Arial',
+      fontFamily: FONT_BODY,
       color: '#AA8833',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5);
@@ -410,7 +414,7 @@ export class MenuScene extends Phaser.Scene {
     // ─── How to Play section ───
     this.add.text(GAME_WIDTH / 2, howY, 'HOW TO PLAY', {
       fontSize: '11px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#888888',
       letterSpacing: 2,
       resolution: TEXT_RESOLUTION,
@@ -427,7 +431,7 @@ export class MenuScene extends Phaser.Scene {
       this.add.sprite(col.x, howY + 30, col.sprite).setDisplaySize(col.dw, col.dh);
       this.add.text(col.x, howY + 55, col.label, {
         fontSize: '10px',
-        fontFamily: 'Arial',
+        fontFamily: FONT_BODY,
         color: '#666666',
         resolution: TEXT_RESOLUTION,
       }).setOrigin(0.5);
@@ -436,7 +440,7 @@ export class MenuScene extends Phaser.Scene {
     // Collectibles guide
     this.add.text(GAME_WIDTH / 2, howY + 80, '\u{1F34E} Apple +50    \u{1FAB6} Feather +75    \u{1F37D}️ Dham +100    \u{1F9E3} Shield!', {
       fontSize: '9px',
-      fontFamily: 'Arial',
+      fontFamily: FONT_BODY,
       color: '#888888',
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5);
@@ -450,7 +454,7 @@ export class MenuScene extends Phaser.Scene {
     if (badges.length > 0) {
       bottomRow.push(this.add.text(0, bottomRowY, `\u{1F396} ${badges.length}/${BadgeManager.getTotalBadges()}`, {
         fontSize: '10px',
-        fontFamily: 'Arial',
+        fontFamily: FONT_BODY,
         color: '#888888',
         resolution: TEXT_RESOLUTION,
       }).setOrigin(0.5));
@@ -459,7 +463,7 @@ export class MenuScene extends Phaser.Scene {
     // Tutorial button (small, always visible) — optional practice, never required
     const tutBtn = this.add.text(0, bottomRowY, '\u{1F4D6} Tutorial', {
       fontSize: '10px',
-      fontFamily: 'Arial',
+      fontFamily: FONT_BODY,
       color: '#2B5EA7',
       resolution: TEXT_RESOLUTION,
       padding: linkPadding,
@@ -476,7 +480,7 @@ export class MenuScene extends Phaser.Scene {
     const wallet = ScoreManager.getWalletApples() || 0;
     const chaiBtn = this.add.text(0, bottomRowY, `☕ Chai Stall · \u{1F34E} ${wallet}`, {
       fontSize: '10px',
-      fontFamily: 'Arial',
+      fontFamily: FONT_BODY,
       color: '#8B4513',
       resolution: TEXT_RESOLUTION,
       padding: linkPadding,

@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { GAME_WIDTH, GAME_HEIGHT, GROUND_Y, TEXT_RESOLUTION, ASSET_SCALE } from '../config';
+import { fitCamera, pointerWorldY } from '../utils/View';
+import { GAME_WIDTH, GAME_HEIGHT, GROUND_Y, TEXT_RESOLUTION, ASSET_SCALE, FONT_DISPLAY, FONT_BODY } from '../config';
 import { SoundGenerator } from '../utils/SoundGenerator';
 import { Haptic } from '../utils/HapticManager';
 import { logEvent } from '../utils/Analytics';
@@ -69,6 +70,7 @@ export class TutorialScene extends Phaser.Scene {
   }
 
   create(): void {
+    fitCamera(this);
     const tS = 1 / ASSET_SCALE;
 
     // The scene object is reused on every visit, so its state is reset by hand.
@@ -94,7 +96,7 @@ export class TutorialScene extends Phaser.Scene {
     // "TUTORIAL" header
     this.add.text(GAME_WIDTH / 2, 40, 'LEARN TO PLAY', {
       fontSize: '20px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#2B5EA7',
       stroke: '#FFFFFF',
       strokeThickness: 4,
@@ -107,7 +109,7 @@ export class TutorialScene extends Phaser.Scene {
       .setStrokeStyle(1, 0xFFFFFF, 0.7).setDepth(11).setInteractive({ useHandCursor: true });
     const skipText = this.add.text(GAME_WIDTH - 42, 38, 'Skip »', {
       fontSize: '14px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#FFFFFF',
       stroke: '#000000',
       strokeThickness: 2,
@@ -129,7 +131,7 @@ export class TutorialScene extends Phaser.Scene {
     // Instruction text (center screen)
     this.instructionText = this.add.text(GAME_WIDTH / 2, INSTRUCTION_Y, '', {
       fontSize: '22px',
-      fontFamily: 'Arial Black, Arial',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#FFFFFF',
       stroke: '#000000',
       strokeThickness: 4,
@@ -139,7 +141,7 @@ export class TutorialScene extends Phaser.Scene {
     // Sub-instruction text
     this.subText = this.add.text(GAME_WIDTH / 2, GROUND_Y - 88, '', {
       fontSize: '12px',
-      fontFamily: 'Arial',
+      fontFamily: FONT_BODY,
       color: '#FFD700',
       stroke: '#000000',
       strokeThickness: 2,
@@ -162,12 +164,12 @@ export class TutorialScene extends Phaser.Scene {
 
     // Input
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      this.pointerStartY = pointer.y;
+      this.pointerStartY = pointerWorldY(pointer);
       this.pointerStartTime = Date.now();
       this.handleTap();
     });
     this.input.on('pointerup', (pointer: Phaser.Input.Pointer) => {
-      const dy = pointer.y - this.pointerStartY;
+      const dy = pointerWorldY(pointer) - this.pointerStartY;
       const dt = Date.now() - this.pointerStartTime;
       if (dy > 40 && dt < 300) {
         this.handleSwipeDown();
