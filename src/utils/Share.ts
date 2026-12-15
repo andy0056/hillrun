@@ -20,6 +20,8 @@ export interface ShareRequest {
   score: number;
   /** Builds the message around a challenge URL; the rung that runs decides the URL's utm_source. */
   text: (url: string) => string;
+  /** The link to send, by how it leaves. Defaults to the endless-run challenge link for `score`. */
+  buildUrl?: (source: ShareSource) => string;
   /** Pre-rendered PNG. Leave out (or null) if it is not ready: the ladder then starts at text. */
   card?: { blob: Blob; filename: string } | null;
 }
@@ -39,6 +41,15 @@ export const SHARE_COPY = {
   /** Goes out with the Khatam card. */
   khatam: (caption: string, score: number, url: string): string =>
     `${caption}\nHill Run mein ${score} pe khapp ho gyi \u{1F605} Tu kitna door jayega? \u{1F447}\n${url}`,
+
+  /** A run on the daily road. `road`: "Aaj ka Rasta #12" (or the dated name
+   *  before road #1); the line names the road so friends play the same one. */
+  rasta: (road: string, metres: string, url: string): string =>
+    `${road}: maine ${metres} m tak bhaga \u{1F3D4}\uFE0F\nWahi rasta, sabke liye same. Tu kitna door jayega? \u{1F447}\n${url}`,
+
+  /** A run on the daily road that beat the challenger's distance from their link. */
+  rastaBeat: (road: string, metres: string, target: string, url: string): string =>
+    `${road}: tera ${target} m paar kar diya \u{1F4AA} Maine ${metres} m bhaga \u{1F3D4}\uFE0F\nAb tu wahi rasta khel ke dikha \u{1F447}\n${url}`,
 
   /** One-line dare printed on the score card. */
   cardDare: 'Himmat hai to hara ke dikha!',
@@ -166,9 +177,10 @@ function openWhatsApp(text: string): void {
  */
 export function shareChallenge(req: ShareRequest): Promise<ShareResult> {
   logEvent('share_tap', { channel: req.channel });
+  const buildUrl = req.buildUrl ?? ((source: ShareSource) => buildChallengeUrl(req.score, source));
 
   const viaWhatsAppLink = (): ShareResult => {
-    openWhatsApp(req.text(buildChallengeUrl(req.score, 'wa')));
+    openWhatsApp(req.text(buildUrl('wa')));
     logEvent('share_done', { method: 'wa_link' });
     return { method: 'wa_link', status: 'done' };
   };
@@ -205,10 +217,10 @@ export function shareChallenge(req: ShareRequest): Promise<ShareResult> {
   const linkMustSurvive = req.channel === 'whatsapp' && isIOS();
   const file = req.card && !linkMustSurvive ? shareableFile(req.card.blob, req.card.filename) : null;
   if (file) {
-    return viaSheet('files', { files: [file], text: req.text(buildChallengeUrl(req.score, 'card')) });
+    return viaSheet('files', { files: [file], text: req.text(buildUrl('card')) });
   }
   if (hasShareSheet()) {
-    return viaSheet('text', { text: req.text(buildChallengeUrl(req.score, 'share')) });
+    return viaSheet('text', { text: req.text(buildUrl('share')) });
   }
   return Promise.resolve(viaWhatsAppLink());
 }

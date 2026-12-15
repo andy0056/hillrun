@@ -15,10 +15,11 @@ const POWERUP_TYPES: PowerUpType[] = ['shawl', 'hadimba-sprint', 'bijli-lightnin
 export class PowerUp extends Phaser.Physics.Arcade.Sprite {
   powerUpType: PowerUpType;
 
-  constructor(scene: Phaser.Scene, x: number, type?: PowerUpType) {
+  /** `lift`: height above the road in px. Random (50-70) when left out; the daily road sets it. */
+  constructor(scene: Phaser.Scene, x: number, type?: PowerUpType, lift?: number) {
     const chosenType = type || Phaser.Utils.Array.GetRandom(POWERUP_TYPES);
     const config = POWERUP_CONFIG[chosenType];
-    const y = GROUND_Y - Phaser.Math.Between(50, 70);
+    const y = GROUND_Y - (lift ?? Phaser.Math.Between(50, 70));
     super(scene, x, y, config.textureKey);
 
     this.powerUpType = chosenType;

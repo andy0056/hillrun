@@ -1,10 +1,10 @@
 import Phaser from 'phaser';
-import { GAME_WIDTH, GAME_HEIGHT, TEXT_RESOLUTION, ASSET_SCALE, getChallengeScore, ZONE_2_THRESHOLD, ZONE_3_THRESHOLD, DEATH_CAPTIONS } from '../config';
+import { GAME_WIDTH, GAME_HEIGHT, TEXT_RESOLUTION, ASSET_SCALE, getChallengeScore, ZONE_2_THRESHOLD, ZONE_3_THRESHOLD, DEATH_CAPTIONS, PX_PER_METRE } from '../config';
 import { ScoreManager } from '../utils/ScoreManager';
 import { SoundGenerator } from '../utils/SoundGenerator';
 import { renderScoreCard, renderDeathMemeCard, SCORE_CARD_FILENAME, KHATAM_CARD_FILENAME } from '../utils/ScoreCardGenerator';
 import {
-  SHARE_COPY, SaveMethod, buildChallengeUrl, challengeShareText, shareChallenge, copyLink, saveImage,
+  SHARE_COPY, SaveMethod, ShareSource, buildChallengeUrl, challengeShareText, shareChallenge, copyLink, saveImage,
   canShareImage, isAndroid, isInAppBrowser, openInChrome,
 } from '../utils/Share';
 import { BadgeManager } from '../utils/BadgeManager';
@@ -14,6 +14,8 @@ import { ChallengeDefinition, getDailyStreak, isDailyChallengeCompleted } from '
 import { getDroppedTopi } from '../utils/TopiTracker';
 import { CostumeManager } from '../utils/CostumeManager';
 import { EffectsManager } from '../utils/EffectsManager';
+import { RunSpec, RastaRecord, runSpecFrom, buildRastaUrl, todayIstDay, formatMetres } from '../utils/Rasta';
+import { rastaCardName, rastaName, rastaTitle } from '../sim/rastaDay';
 
 // Contextual death tips with Himachali flavor
 const DEATH_TIPS: Record<string, string> = {
@@ -32,11 +34,6 @@ const INPUT_GUARD_MS = 400;
 const SABHA_INPUT_GUARD_MS = 1500;
 // How far (game px) a finger may wander between press and release and still count as a tap.
 const TAP_SLOP = 16;
-
-// The distance score ticks 10 points a second at the starting speed of 200 px/s,
-// i.e. one point per 20 px. Calling 20 px a metre keeps the distance printed on
-// the cards on the same scale as the score.
-const PX_PER_METRE = 20;
 
 // The Khatam card travels into family WhatsApp groups, so captions that joke
 // about a deity, a sacred cow or dying are kept off it. (The caption list
@@ -60,11 +57,21 @@ export class GameOverScene extends Phaser.Scene {
     distance?: number;
     /** This run completed the Dev Sabha (the twelfth daily blessing). */
     sabhaComplete?: boolean;
+    /** What the run was; retry starts the same again. */
+    run?: RunSpec;
+    /** Daily road: today's best after this run (null for an older road from a link). */
+    rastaRecord?: RastaRecord | null;
   }): void {
     const tS = 1 / ASSET_SCALE;
     const score = data.score;
     const challenge = getChallengeScore();
     const deathCause = data.deathCause || 'pothole';
+    const run = runSpecFrom(data.run);
+    // Aaj ka Rasta: the screen leads with distance, which is what everyone on the same road compares
+    const rasta = run.mode === 'rasta' ? run : null;
+    const runMetres = Math.floor((data.distance ?? 0) / PX_PER_METRE);
+    const rastaRecord = data.rastaRecord ?? null;
+    const rastaBeaten = rasta !== null && rasta.targetM !== null && runMetres >= rasta.targetM;
 
     // Async work (card rendering, clipboard) can finish after the player has left.
     let alive = true;
@@ -131,7 +138,37 @@ export class GameOverScene extends Phaser.Scene {
     }).setOrigin(0.5);
 
     // Challenge result (if applicable)
-    if (challenge !== null) {
+    const pulse = (target: Phaser.GameObjects.Text, scale: number, duration: number): void => {
+      this.tweens.add({ targets: target, scaleX: scale, scaleY: scale, duration, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    };
+    if (rasta) {
+      if (rasta.targetM !== null && rastaBeaten) {
+        pulse(this.add.text(GAME_WIDTH / 2, 165, '\u{1F389} CHALLENGE PAAR!', {
+          fontSize: '16px',
+          fontFamily: 'Arial Black, Arial',
+          color: '#44FF44',
+          stroke: '#000000',
+          strokeThickness: 2,
+          resolution: TEXT_RESOLUTION,
+        }).setOrigin(0.5), 1.1, 600);
+      } else if (rasta.targetM !== null) {
+        this.add.text(GAME_WIDTH / 2, 165, `\u{1F624} So close! ${formatMetres(rasta.targetM)} m paar karna tha`, {
+          fontSize: '12px',
+          fontFamily: 'Arial',
+          color: '#FFA500',
+          resolution: TEXT_RESOLUTION,
+        }).setOrigin(0.5);
+      } else {
+        this.add.text(GAME_WIDTH / 2, 165, `\u{1F3D4}\uFE0F ${rastaTitle(rasta.istDay, todayIstDay())}`, {
+          fontSize: '14px',
+          fontFamily: 'Arial Black, Arial',
+          color: '#FFE08A',
+          stroke: '#000000',
+          strokeThickness: 2,
+          resolution: TEXT_RESOLUTION,
+        }).setOrigin(0.5);
+      }
+    } else if (challenge !== null) {
       if (score >= challenge) {
         const challengeText = this.add.text(GAME_WIDTH / 2, 165, '\u{1F389} CHALLENGE BEATEN!', {
           fontSize: '16px',
@@ -161,10 +198,10 @@ export class GameOverScene extends Phaser.Scene {
     }
 
     // Kullu divider
-    this.add.tileSprite(GAME_WIDTH / 2 - 80, challenge !== null ? 185 : 170, 160, 6, 'kullu-border').setOrigin(0, 0).setAlpha(0.5).setTileScale(tS, tS);
+    this.add.tileSprite(GAME_WIDTH / 2 - 80, rasta || challenge !== null ? 185 : 170, 160, 6, 'kullu-border').setOrigin(0, 0).setAlpha(0.5).setTileScale(tS, tS);
 
-    // Score
-    this.add.text(GAME_WIDTH / 2, 215, `Score: ${score}`, {
+    // Score (distance on the daily road)
+    this.add.text(GAME_WIDTH / 2, 215, rasta ? `${formatMetres(runMetres)} m` : `Score: ${score}`, {
       fontSize: '28px',
       fontFamily: 'Arial Black, Arial',
       color: '#FFFFFF',
@@ -177,7 +214,30 @@ export class GameOverScene extends Phaser.Scene {
     const best = ScoreManager.getBestScore();
     const isNewBest = score >= best && score > 0;
 
-    if (isNewBest) {
+    if (rasta) {
+      // Today's best on this road. The first try of the day is today's best by
+      // default, so the celebration waits for a run that beats an earlier one.
+      if (rastaRecord && rastaRecord.newBest && rastaRecord.runs > 1) {
+        pulse(this.add.text(GAME_WIDTH / 2, 255, '\u{1F3C6} AAJ KA NAYA BEST! \u{1F3C6}', {
+          fontSize: '18px',
+          fontFamily: 'Arial Black, Arial',
+          color: '#FFD700',
+          stroke: '#000000',
+          strokeThickness: 2,
+          resolution: TEXT_RESOLUTION,
+        }).setOrigin(0.5), 1.15, 500);
+      } else {
+        const line = rastaRecord
+          ? `Aaj ka best: ${formatMetres(rastaRecord.best)} m \u00B7 Score ${score}`
+          : `${rastaName(rasta.istDay)} \u00B7 Score ${score}`;
+        this.add.text(GAME_WIDTH / 2, 255, line, {
+          fontSize: '15px',
+          fontFamily: 'Arial',
+          color: '#CCCCCC',
+          resolution: TEXT_RESOLUTION,
+        }).setOrigin(0.5);
+      }
+    } else if (isNewBest) {
       const newBestText = this.add.text(GAME_WIDTH / 2, 255, '\u{1F3C6} NEW BEST! \u{1F3C6}', {
         fontSize: '18px',
         fontFamily: 'Arial Black, Arial',
@@ -315,7 +375,8 @@ export class GameOverScene extends Phaser.Scene {
     onTap(retryBtn, () => {
       SoundGenerator.playClick();
       Haptic.light(15);
-      this.scene.start('GameScene');
+      // The same run again: endless, or the same road with the same distance to beat
+      this.scene.start('GameScene', run);
     }, Infinity);
 
     // ─── Share cards ───
@@ -340,11 +401,15 @@ export class GameOverScene extends Phaser.Scene {
     // would outlive the user activation and the share would be refused.
     const cards: { score: Blob | null; khatam: Blob | null } = { score: null, khatam: null };
     let cardsSettled = false;
-    renderScoreCard(this.textures, { score, zone: zoneName, distanceM, newBest: isNewBest })
+    const cardZone = rasta ? rastaCardName(rasta.istDay) : zoneName;
+    const scoreCard = rasta
+      ? { score, zone: cardZone, distanceM: runMetres, newBest: rastaRecord?.newBest ?? false, distanceFirst: true }
+      : { score, zone: zoneName, distanceM, newBest: isNewBest };
+    renderScoreCard(this.textures, scoreCard)
       .then((blob) => { cards.score = blob; }, () => { /* sharing falls back to text */ })
       // Skipped once the player has left: the next run should not pay for it.
       .then(() => (alive ? renderDeathMemeCard(this.textures, {
-        score, zone: zoneName, obstacleKey: deathCause, caption: khatamCaption, distanceM,
+        score, zone: cardZone, obstacleKey: deathCause, caption: khatamCaption, distanceM,
       }) : null))
       .then((blob) => { cards.khatam = blob; }, () => { /* the button reports it */ })
       .then(() => { cardsSettled = true; });
@@ -372,12 +437,23 @@ export class GameOverScene extends Phaser.Scene {
     fitLabel(waLabel, waW - 20);
 
     const beatenChallenge = challenge !== null && score >= challenge ? challenge : null;
+    // Daily road: the link opens the same road, with this run's distance to beat
+    const rastaUrl = rasta ? (source: ShareSource) => buildRastaUrl(rasta.istDay, runMetres, source) : undefined;
+    const shareText = (url: string): string => {
+      if (!rasta) return challengeShareText(score, url, beatenChallenge);
+      const road = rastaName(rasta.istDay);
+      return rasta.targetM !== null && rastaBeaten
+        ? SHARE_COPY.rastaBeat(road, formatMetres(runMetres), formatMetres(rasta.targetM), url)
+        : SHARE_COPY.rasta(road, formatMetres(runMetres), url);
+    };
     onTap(waBtn, () => {
       SoundGenerator.playClick();
       shareChallenge({
+        // 'whatsapp' also tells shareChallenge to keep the link on iOS: keep it for the daily road too
         channel: 'whatsapp',
         score,
-        text: (url) => challengeShareText(score, url, beatenChallenge),
+        text: shareText,
+        buildUrl: rastaUrl,
         card: cards.score ? { blob: cards.score, filename: SCORE_CARD_FILENAME } : null,
       });
     });
@@ -437,7 +513,7 @@ export class GameOverScene extends Phaser.Scene {
 
     onTap(copyBtn, () => {
       SoundGenerator.playClick();
-      copyLink(buildChallengeUrl(score, 'copy')).then((ok) => {
+      copyLink(rastaUrl ? rastaUrl('copy') : buildChallengeUrl(score, 'copy')).then((ok) => {
         if (ok) flash('Link copy ho gaya! Ab group mein paste karo', true);
         else flash('Copy nahi hua. Ek baar phir try karo', false);
       });
@@ -456,6 +532,7 @@ export class GameOverScene extends Phaser.Scene {
           channel: 'khatam',
           score,
           text: (url) => SHARE_COPY.khatam(khatamCaption, score, url),
+          buildUrl: rastaUrl,
           card: { blob, filename: KHATAM_CARD_FILENAME },
         });
       } else {

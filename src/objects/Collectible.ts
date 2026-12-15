@@ -19,10 +19,11 @@ export class Collectible extends Phaser.Physics.Arcade.Sprite {
   pointValue: number;
   isGolden: boolean;
 
-  constructor(scene: Phaser.Scene, x: number, type?: CollectibleType) {
+  /** `lift`: height above the road in px. Random (40-80) when left out; the daily road sets it. */
+  constructor(scene: Phaser.Scene, x: number, type?: CollectibleType, lift?: number) {
     const chosenType = type || Phaser.Utils.Array.GetRandom(COLLECTIBLE_TYPES);
     const config = COLLECTIBLE_CONFIG[chosenType];
-    const y = GROUND_Y - Phaser.Math.Between(40, 80);
+    const y = GROUND_Y - (lift ?? Phaser.Math.Between(40, 80));
     super(scene, x, y, config.textureKey);
 
     this.collectibleType = chosenType;

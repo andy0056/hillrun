@@ -310,6 +310,11 @@ export const ASSET_SCALE = 2;
 export const SITE_URL = 'https://www.hillrun.fun';
 export const SITE_DISPLAY = 'hillrun.fun';
 
+// The distance score ticks 10 points a second at the starting speed of 200 px/s,
+// i.e. one point per 20 px. Calling 20 px a metre keeps distances printed on
+// cards and on the daily road on the same scale as the score.
+export const PX_PER_METRE = 20;
+
 // Challenge system (viral sharing)
 export function getChallengeScore(): number | null {
   const params = new URLSearchParams(window.location.search);

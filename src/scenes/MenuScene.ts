@@ -9,6 +9,8 @@ import { Haptic } from '../utils/HapticManager';
 import { getDailyChallenge, isDailyChallengeCompleted, getDailyStreak } from '../utils/DailyChallenge';
 import { canPromptInstall, promptInstall, onInstallAvailabilityChange } from '../utils/Install';
 import { logEvent, logEventOnce } from '../utils/Analytics';
+import { RunSpec, ENDLESS_RUN, getRastaLink, useUpRastaLink, getTodayBest, todayIstDay, formatMetres } from '../utils/Rasta';
+import { rastaName, rastaTitle } from '../sim/rastaDay';
 
 // The run cycle as suffixes on a costume's texture prefix, in the order Player animates them
 const RUN_CYCLE = ['-run-0', '-run-1', '-run-2', '-run-1'];
@@ -50,21 +52,27 @@ export class MenuScene extends Phaser.Scene {
     const S = ASSET_SCALE;
     const tS = 1 / S;
 
-    const challenge = getChallengeScore();
+    // A link to a day's road (?rasta=) wins over an endless-run challenge (?challenge=)
+    const rastaLink = getRastaLink();
+    const challenge = rastaLink ? null : getChallengeScore();
+    const today = todayIstDay();
 
     logEventOnce('menu_shown');
     if (challenge !== null) logEventOnce('challenge_open');
+    if (rastaLink) logEventOnce('rasta_open', { challenge: rastaLink.targetM !== null, today: rastaLink.istDay === today });
 
     // Vertical layout, top to bottom (360x640). Everything from PLAY down sits at
     // fixed heights. A challenge link adds a "Beat N!" headline between the
     // costume picker and PLAY; without one, the header block drops into that gap.
-    const headerY = challenge !== null ? 0 : 14;
+    const hasHeadline = challenge !== null || rastaLink !== null;
+    const headerY = hasHeadline ? 0 : 14;
     const costumeY = 194 + headerY;
     const playY = 318;
-    const bestY = 370;
-    const dailyY = 426;
-    const howY = 490;
-    const bottomRowY = 600;
+    const bestY = 362;
+    const rastaY = 400;
+    const dailyY = 456;
+    const howY = 510;
+    const bottomRowY = 614;
 
     // Background
     this.add.tileSprite(0, 0, GAME_WIDTH, GAME_HEIGHT, 'sky').setOrigin(0, 0);
@@ -259,8 +267,13 @@ export class MenuScene extends Phaser.Scene {
 
     // ─── Challenge headline (if ?challenge=XXX in URL) — the call to action, directly above PLAY ───
     let challengeHeadline: Phaser.GameObjects.Text | null = null;
-    if (challenge !== null) {
-      challengeHeadline = this.add.text(GAME_WIDTH / 2, 271, `\u{1F3AF} Beat ${formatNumber(challenge)}!`, {
+    const headline = rastaLink
+      ? (rastaLink.targetM !== null
+        ? `\u{1F3AF} Beat ${formatMetres(rastaLink.targetM)} m \u00B7 ${rastaName(rastaLink.istDay)}`
+        : `\u{1F3D4}\uFE0F ${rastaTitle(rastaLink.istDay, today)}`)
+      : challenge !== null ? `\u{1F3AF} Beat ${formatNumber(challenge)}!` : null;
+    if (headline !== null) {
+      challengeHeadline = this.add.text(GAME_WIDTH / 2, 271, headline, {
         fontSize: '22px',
         fontFamily: 'Arial Black, Arial',
         color: '#FFD700',
@@ -315,6 +328,32 @@ export class MenuScene extends Phaser.Scene {
         resolution: TEXT_RESOLUTION,
       }).setOrigin(0.5);
     }
+
+    // ─── Aaj ka Rasta: one road a day, the same for everyone ───
+    const todayBest = getTodayBest();
+    const rastaW = 250;
+    const rastaH = 40;
+    this.add.rectangle(GAME_WIDTH / 2 + 2, rastaY + 2, rastaW, rastaH, 0x3B2A10, 0.35);
+    const rastaBtn = this.add.rectangle(GAME_WIDTH / 2, rastaY, rastaW, rastaH, 0xC0392B, 1)
+      .setInteractive({ useHandCursor: true });
+    this.add.rectangle(GAME_WIDTH / 2, rastaY, rastaW, rastaH, 0xFFD700, 0).setStrokeStyle(2, 0xFFD700, 0.8);
+    const rastaTitleText = this.add.text(GAME_WIDTH / 2, rastaY - 7, `\u{1F3D4}\uFE0F ${rastaTitle(today, today)}`, {
+      fontSize: '14px',
+      fontFamily: 'Arial Black, Arial',
+      color: '#FFFFFF',
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(0.5).setDepth(2);
+    fitWidth(rastaTitleText, rastaW - 16);
+    const rastaSub = todayBest
+      ? `Aaj ka best: ${formatMetres(todayBest.m)} m \u00B7 sabke liye ek hi rasta`
+      : 'Sabke liye ek hi rasta \u00B7 kitna door jaoge?';
+    const rastaSubText = this.add.text(GAME_WIDTH / 2, rastaY + 10, rastaSub, {
+      fontSize: '10px',
+      fontFamily: 'Arial',
+      color: '#FFE9B0',
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(0.5).setDepth(2);
+    fitWidth(rastaSubText, rastaW - 16);
 
     // ─── Daily Devta Challenge Card ───
     const daily = getDailyChallenge();
@@ -465,22 +504,39 @@ export class MenuScene extends Phaser.Scene {
     // PLAY always starts a real run: a first-timer is taught inside it (GameScene's
     // first-run opening and its slide hint), so nobody has to sit through the
     // tutorial before playing.
+    // A link to a day's road makes that road (and the sender's distance) the
+    // thing PLAY starts; the Rasta button always starts today's road.
     let starting = false;
-    const startGame = () => {
+    const startRun = (run: RunSpec, via: string) => {
       if (starting) return;
       starting = true;
-      logEvent('play_tap', { first: isFirstRun() });
+      // The link's road and distance live on in the run (and its retries), not in the menu
+      if (rastaLink && run.mode === 'rasta') useUpRastaLink();
+      logEvent('play_tap', { first: isFirstRun(), mode: run.mode, via });
       SoundGenerator.resume();
       SoundGenerator.playClick();
-      this.scene.start('GameScene');
+      this.scene.start('GameScene', run);
     };
+    const linkRun: RunSpec = rastaLink
+      ? { mode: 'rasta', istDay: rastaLink.istDay, targetM: rastaLink.targetM }
+      : ENDLESS_RUN;
+    const todayRun: RunSpec = {
+      mode: 'rasta',
+      istDay: today,
+      targetM: rastaLink && rastaLink.istDay === today ? rastaLink.targetM : null,
+    };
+    const startGame = () => startRun(linkRun, 'play');
     btn.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       pointer.event.stopPropagation();
       startGame();
     });
     challengeHeadline?.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       pointer.event.stopPropagation();
-      startGame();
+      startRun(linkRun, 'headline');
+    });
+    rastaBtn.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      pointer.event.stopPropagation();
+      startRun(todayRun, 'rasta');
     });
     this.input.keyboard?.on('keydown-SPACE', startGame);
     this.input.keyboard?.on('keydown-ENTER', startGame);

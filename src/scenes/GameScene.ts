@@ -53,11 +53,12 @@ import {
   STREAK_TRAIL_FLAG_KEY,
   STREAK_TRAIL_INTERVAL,
   getChallengeScore,
+  PX_PER_METRE,
 } from '../config';
 import { Player } from '../objects/Player';
 import { Obstacle, ObstacleType } from '../objects/Obstacle';
 import { Collectible, CollectibleType } from '../objects/Collectible';
-import { PowerUp } from '../objects/PowerUp';
+import { PowerUp, PowerUpType } from '../objects/PowerUp';
 import { ParallaxBackground } from '../objects/ParallaxBackground';
 import { ScoreManager } from '../utils/ScoreManager';
 import { SoundGenerator } from '../utils/SoundGenerator';
@@ -73,6 +74,10 @@ import { DroppedTopi, getDroppedTopi, saveDroppedTopi, clearDroppedTopi } from '
 import { RoadDirector } from '../utils/RoadDirector';
 import { logEvent, logEventOnce, scoreBucket, durationBucket } from '../utils/Analytics';
 import { storage } from '../utils/SafeStorage';
+import { Course, courseSeed } from '../sim/course';
+import type { CourseItem } from '../sim/course';
+import { dayKeyOf } from '../sim/rastaDay';
+import { RunSpec, ENDLESS_RUN, runSpecFrom, getTodayBest, recordRastaRun, todayIstDay, formatMetres } from '../utils/Rasta';
 
 const OBSTACLE_TYPES: ObstacleType[] = ['pothole', 'monkey', 'cow', 'yak', 'landslide', 'temple-bell'];
 // Everything that is jumped. The temple bell is the only obstacle that needs a slide.
@@ -98,6 +103,20 @@ const SLIDE_HINT_RUNS_KEY = 'hillrun-slide-hint-runs';
 const LEARNED_SLIDE_KEY = 'hillrun-learned-slide';
 // Stands in for the stored flag for the rest of the visit when it cannot be saved
 let learnedSlideThisVisit = false;
+
+// ─── Aaj ka Rasta (the daily road) ───
+// The runner's fixed place on screen. Every item on the daily road is placed by
+// how far ahead of the runner it is.
+const RUNNER_X = 80;
+// Road ahead of the runner (px) at which an item comes on screen: obstacles at
+// the endless game's spawn line, pickups slightly nearer, as there.
+const ROAD_OBSTACLE_AHEAD = GAME_WIDTH + 50 - RUNNER_X;
+const ROAD_PICKUP_AHEAD = GAME_WIDTH + 30 - RUNNER_X;
+// The bus closes BUS_SPEED_MULTIPLIER times faster than the road: it appears at
+// the same spawn line, this much road before it meets the runner.
+const ROAD_BUS_AHEAD = (GAME_WIDTH + 50 - RUNNER_X) / BUS_SPEED_MULTIPLIER;
+// How far ahead the road is read: enough to sound the bus horn on time at sprint speed
+const ROAD_LOOKAHEAD = 2000;
 
 // Flags go through SafeStorage like every other saved value, so the Chai Stall
 // (which sets the chai and siddu flags) and this scene always agree, even where
@@ -232,8 +251,22 @@ export class GameScene extends Phaser.Scene {
   private trailBuffActive!: boolean;
   private trailBuffTimer!: number;
 
+  // What this run is: endless, or a day's road (set in init() from the start data)
+  private runSpec: RunSpec = ENDLESS_RUN;
+  // Aaj ka Rasta: the day's road, and items read from it that are not on screen yet
+  private course!: Course | null;
+  private roadPending!: Array<{ item: CourseItem; horned: boolean }>;
+  // The distance to beat on the daily road, and the marker that shows it
+  // `at`: where the marker stands; `passAt`: distance at which it counts as beaten
+  private roadTarget!: { at: number; passAt: number; label: string; passedText: string } | null;
+  private roadMarker!: { sprite: Phaser.Physics.Arcade.Sprite; label: Phaser.GameObjects.Text; passed: boolean } | null;
+
   constructor() {
     super({ key: 'GameScene' });
+  }
+
+  init(data: unknown): void {
+    this.runSpec = runSpecFrom(data);
   }
 
   create(): void {
@@ -283,9 +316,9 @@ export class GameScene extends Phaser.Scene {
     this.killerObstacle = null;
     this.challengeJustCompleted = false;
 
-    // Topi Vaapsi
+    // Topi Vaapsi (endless runs only: the daily road carries nothing of one player's own)
     this.distanceTraveled = 0;
-    this.pendingTopi = getDroppedTopi();
+    this.pendingTopi = this.runSpec.mode === 'rasta' ? null : getDroppedTopi();
     this.topiSpawnedThisRun = false;
     this.cairnMarker = null;
     this.bestDistanceCairnSpawned = false;
@@ -293,6 +326,13 @@ export class GameScene extends Phaser.Scene {
 
     this.roadDirector = new RoadDirector();
     this.busEventTimer = null;
+
+    // Aaj ka Rasta: the run follows the day's road instead of the spawn timers
+    const spec = this.runSpec;
+    this.course = spec.mode === 'rasta' ? new Course(courseSeed(dayKeyOf(spec.istDay))) : null;
+    this.roadPending = [];
+    this.roadMarker = null;
+    this.roadTarget = spec.mode === 'rasta' ? this.roadTargetFor(spec.istDay, spec.targetM) : null;
     this.trailBuffActive = false;
     this.trailBuffTimer = 0;
 
@@ -332,7 +372,7 @@ export class GameScene extends Phaser.Scene {
 
     // Player (with selected costume)
     const texturePrefix = CostumeManager.getTexturePrefix();
-    this.player = new Player(this, 80, texturePrefix);
+    this.player = new Player(this, RUNNER_X, texturePrefix);
 
     // Groups (gravity must be disabled so items don't fall through the road)
     this.obstacles = this.physics.add.group({ allowGravity: false });
@@ -398,7 +438,11 @@ export class GameScene extends Phaser.Scene {
       resolution: TEXT_RESOLUTION,
     }).setDepth(10);
 
-    this.bestText = this.add.text(GAME_WIDTH - 40, 12, `Best: ${ScoreManager.getBestScore()}`, {
+    const roadBest = this.runSpec.mode === 'rasta' && this.runSpec.istDay === todayIstDay() ? getTodayBest() : null;
+    const bestLabel = this.runSpec.mode === 'rasta'
+      ? (roadBest ? `Aaj: ${formatMetres(roadBest.m)} m` : '')
+      : `Best: ${ScoreManager.getBestScore()}`;
+    this.bestText = this.add.text(GAME_WIDTH - 40, 12, bestLabel, {
       fontSize: '14px',
       fontFamily: 'Arial',
       color: '#FFFFFF',
@@ -469,8 +513,10 @@ export class GameScene extends Phaser.Scene {
       this.challengeHud = this.add.text(0, 0, '').setAlpha(0);
     }
 
-    // Consume Chai Stall buffs, purchased ahead of a run — one-shot, cleared on use
-    if (readFlag(KADAK_CHAI_FLAG_KEY)) {
+    // Consume Chai Stall buffs, purchased ahead of a run — one-shot, cleared on use.
+    // Bought advantages wait for the next endless run: on the daily road everyone
+    // starts equal. (The 14-day trail is only a sparkle, so it goes on either road.)
+    if (!this.course && readFlag(KADAK_CHAI_FLAG_KEY)) {
       writeFlag(KADAK_CHAI_FLAG_KEY, false);
       this.currentSpeed = KADAK_CHAI_START_SPEED;
       this.isShielded = true;
@@ -478,7 +524,7 @@ export class GameScene extends Phaser.Scene {
       this.shieldOverlay = this.add.rectangle(this.player.x, this.player.y, 36, 52, 0x66CCFF, 0.25).setDepth(4);
       this.shieldText.setText('☕ KADAK CHAI').setAlpha(1);
     }
-    if (readFlag(SIDDU_FLAG_KEY)) {
+    if (!this.course && readFlag(SIDDU_FLAG_KEY)) {
       writeFlag(SIDDU_FLAG_KEY, false);
       this.reviveLimit = 2;
     }
@@ -487,20 +533,21 @@ export class GameScene extends Phaser.Scene {
       this.trailBuffActive = true;
     }
 
-    logEvent('run_start', { first: this.isFirstRun, challenge: getChallengeScore() !== null });
+    logEvent('run_start', {
+      first: this.isFirstRun,
+      challenge: spec.mode === 'rasta' ? spec.targetM !== null : getChallengeScore() !== null,
+      mode: spec.mode,
+    });
 
-    // Spawn timers — first run gets a delayed start + early collectibles
-    if (this.isFirstRun) {
-      // Welcome gift: 10 free apples
-      ScoreManager.addApples(FIRST_RUN_APPLES);
-      this.appleText.setText(`\u{1F34E} ${ScoreManager.getApples()}`);
-      // Announced after the camera's fade-in: the text fades within a second,
-      // so shown at once it would be gone before the screen was readable.
-      this.time.delayedCall(500, () => {
-        if (!this.isGameOver) {
-          this.effects.showPowerUpText(`Welcome! \u{1F34E}\u00D7${FIRST_RUN_APPLES}`, '#FF6666');
-        }
-      });
+    if (this.course) {
+      // Daily road: everything on the road comes from the course (advanceRoad()).
+      // A first-timer still gets the welcome apples and the jump hint, but not the
+      // held start or the extra apples: the road is the same for everyone, and it
+      // opens gently anyway (a few potholes, no bell early).
+      if (this.isFirstRun) this.showFirstRunWelcome();
+    } else if (this.isFirstRun) {
+      // Spawn timers — first run gets a delayed start + early collectibles
+      this.showFirstRunWelcome();
 
       // Delay first obstacle so player can orient. The speed ramp waits with it:
       // left running, the pause itself would bring the first obstacle in faster
@@ -522,36 +569,16 @@ export class GameScene extends Phaser.Scene {
       });
       this.scheduleCollectible();
 
-      // Show hint text. It sits above the line the runner's speech bubbles pop
-      // up on, so the start-of-run bubble does not cover it.
-      this.hintText = this.add.text(GAME_WIDTH / 2, GROUND_Y - 140, 'Tap to jump!', {
-        fontSize: '16px',
-        fontFamily: 'Arial Black, Arial',
-        color: '#FFFFFF',
-        stroke: '#000000',
-        strokeThickness: 3,
-        resolution: TEXT_RESOLUTION,
-      }).setOrigin(0.5).setDepth(10).setAlpha(0.9);
-
-      // Pulse the hint
-      this.tweens.add({
-        targets: this.hintText,
-        scaleX: 1.1,
-        scaleY: 1.1,
-        duration: 600,
-        yoyo: true,
-        repeat: -1,
-        ease: 'Sine.easeInOut',
-      });
-
       // "Has played" is recorded in gameOver(), when this run ends — not here.
     } else {
       this.scheduleObstacle();
       this.scheduleCollectible();
     }
 
-    this.schedulePowerUp();
-    this.scheduleBusEvent();
+    if (!this.course) {
+      this.schedulePowerUp();
+      this.scheduleBusEvent();
+    }
 
     // Start background music
     SoundGenerator.startMusic();
@@ -572,6 +599,42 @@ export class GameScene extends Phaser.Scene {
         this.showBubble(this.player.x + 20, this.player.y - 65, BUBBLE_POOLS.gameStart);
         SoundGenerator.playVocalStartYell();
       }
+    });
+  }
+
+  /** First run ever: the welcome apples and the pulsing "Tap to jump!" hint. */
+  private showFirstRunWelcome(): void {
+    // Welcome gift: 10 free apples
+    ScoreManager.addApples(FIRST_RUN_APPLES);
+    this.appleText.setText(`\u{1F34E} ${ScoreManager.getApples()}`);
+    // Announced after the camera's fade-in: the text fades within a second,
+    // so shown at once it would be gone before the screen was readable.
+    this.time.delayedCall(500, () => {
+      if (!this.isGameOver) {
+        this.effects.showPowerUpText(`Welcome! \u{1F34E}\u00D7${FIRST_RUN_APPLES}`, '#FF6666');
+      }
+    });
+
+    // Show hint text. It sits above the line the runner's speech bubbles pop
+    // up on, so the start-of-run bubble does not cover it.
+    this.hintText = this.add.text(GAME_WIDTH / 2, GROUND_Y - 140, 'Tap to jump!', {
+      fontSize: '16px',
+      fontFamily: 'Arial Black, Arial',
+      color: '#FFFFFF',
+      stroke: '#000000',
+      strokeThickness: 3,
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(0.5).setDepth(10).setAlpha(0.9);
+
+    // Pulse the hint
+    this.tweens.add({
+      targets: this.hintText,
+      scaleX: 1.1,
+      scaleY: 1.1,
+      duration: 600,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
     });
   }
 
@@ -775,7 +838,8 @@ export class GameScene extends Phaser.Scene {
 
     // Best-distance cairn: marks where the current best score was reached, so
     // NEW BEST can fire live mid-run when the player physically passes it
-    const bestDistance = ScoreManager.getBestDistance();
+    // (Endless runs only: the daily road has its own marker, see advanceRoad())
+    const bestDistance = this.course ? 0 : ScoreManager.getBestDistance();
     if (bestDistance > 0 && !this.bestDistanceCairnSpawned && this.distanceTraveled >= bestDistance) {
       this.bestDistanceCairnSpawned = true;
       this.cairnMarker = this.physics.add.sprite(GAME_WIDTH + 30, GROUND_Y - 28, 'cairn');
@@ -797,6 +861,9 @@ export class GameScene extends Phaser.Scene {
         this.cairnMarker = null;
       }
     }
+
+    // Daily road: put on screen whatever the runner is about to reach
+    if (this.course) this.advanceRoad(effectiveSpeed);
 
     // Zone system
     const score = ScoreManager.getScore();
@@ -1203,6 +1270,142 @@ export class GameScene extends Phaser.Scene {
     powerup.setSpeed(this.currentSpeed);
   }
 
+  // ─── Aaj ka Rasta ───
+
+  /** The marker for the distance to beat on the daily road: the challenger's
+   *  distance when the run came from a link, else today's best on this road. */
+  private roadTargetFor(istDay: number, targetM: number | null): { at: number; passAt: number; label: string; passedText: string } | null {
+    if (targetM !== null) {
+      // A challenge counts as beaten on reaching the sender's whole metres, as on Game Over
+      return {
+        at: targetM * PX_PER_METRE,
+        passAt: targetM * PX_PER_METRE,
+        label: `\u{1F3AF} ${formatMetres(targetM)} m`,
+        passedText: '\u{1F3AF} CHALLENGE PAAR! \u{1F3AF}',
+      };
+    }
+    const best = istDay === todayIstDay() ? getTodayBest() : null;
+    if (!best || best.m < 1) return null;
+    // A new day best needs one more whole metre than the old one (see recordRastaRun)
+    return {
+      at: best.m * PX_PER_METRE,
+      passAt: (best.m + 1) * PX_PER_METRE,
+      label: `Aaj ka best \u00B7 ${formatMetres(best.m)} m`,
+      passedText: '\u{1F3C6} AAJ KA NAYA BEST! \u{1F3C6}',
+    };
+  }
+
+  /** Daily road, every frame: reads the road ahead and puts each item on screen
+   *  when the runner is the right distance from it, so it is met exactly where
+   *  the road says, whatever the frame rate, power-ups or pauses. */
+  private advanceRoad(effectiveSpeed: number): void {
+    const d = this.distanceTraveled;
+    if (this.course) {
+      for (const item of this.course.takeUntil(d + ROAD_LOOKAHEAD)) this.roadPending.push({ item, horned: false });
+    }
+
+    let kept = 0;
+    for (const entry of this.roadPending) {
+      const { item } = entry;
+      const ahead = item.at - d;
+      let done = false;
+      if (ahead < 0) {
+        // Passed during a long frame before it could be shown: it is behind the runner now
+        done = true;
+      } else if (item.kind === 'bus') {
+        // Horn first, then the bus, timed so it meets the runner at `at`
+        if (!entry.horned && ahead <= ROAD_BUS_AHEAD + (BUS_HORN_LEAD_TIME / 1000) * effectiveSpeed) {
+          entry.horned = true;
+          SoundGenerator.playBusHorn();
+        }
+        if (ahead <= ROAD_BUS_AHEAD) {
+          const bus = this.addObstacle(RUNNER_X + BUS_SPEED_MULTIPLIER * ahead, 'hrtc-bus');
+          bus.speedMultiplier = BUS_SPEED_MULTIPLIER;
+          bus.setSpeed(effectiveSpeed);
+          done = true;
+        }
+      } else if (item.kind === 'obstacle') {
+        if (ahead <= ROAD_OBSTACLE_AHEAD) {
+          this.addObstacle(RUNNER_X + ahead, item.type).setSpeed(effectiveSpeed);
+          this.obstaclesSpawned++;
+          done = true;
+        }
+      } else if (ahead <= ROAD_PICKUP_AHEAD) {
+        if (item.kind === 'pickup') this.addCollectible(RUNNER_X + ahead, item.type, item.lift).setSpeed(effectiveSpeed);
+        else this.addPowerUp(RUNNER_X + ahead, item.type, item.lift).setSpeed(effectiveSpeed);
+        done = true;
+      }
+      if (!done) this.roadPending[kept++] = entry;
+    }
+    this.roadPending.length = kept;
+
+    this.updateRoadMarker(effectiveSpeed);
+  }
+
+  private addObstacle(x: number, type: ObstacleType): Obstacle {
+    const obstacle = new Obstacle(this, x, type);
+    this.obstacles.add(obstacle);
+    (obstacle.body as Phaser.Physics.Arcade.Body).setAllowGravity(false);
+    return obstacle;
+  }
+
+  private addCollectible(x: number, type: CollectibleType, lift: number): Collectible {
+    const collectible = new Collectible(this, x, type, lift);
+    this.collectibles.add(collectible);
+    (collectible.body as Phaser.Physics.Arcade.Body).setAllowGravity(false);
+    if (type === 'golden-monal') {
+      // Same flight as in an endless run
+      this.tweens.add({ targets: collectible, y: collectible.y - 30, duration: 600, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    }
+    return collectible;
+  }
+
+  private addPowerUp(x: number, type: PowerUpType, lift: number): PowerUp {
+    // Unlike the endless spawner, a power-up on the road is placed even while
+    // another is active: everyone's road has the same things on it.
+    const powerup = new PowerUp(this, x, type, lift);
+    this.powerups.add(powerup);
+    (powerup.body as Phaser.Physics.Arcade.Body).setAllowGravity(false);
+    return powerup;
+  }
+
+  /** The distance to beat, shown as a cairn with a label that the runner passes. */
+  private updateRoadMarker(effectiveSpeed: number): void {
+    const target = this.roadTarget;
+    if (target && !this.roadMarker && target.at - this.distanceTraveled <= ROAD_PICKUP_AHEAD) {
+      const x = RUNNER_X + Math.max(0, target.at - this.distanceTraveled);
+      const sprite = this.physics.add.sprite(x, GROUND_Y - 28, 'cairn');
+      sprite.setDisplaySize(20, 28).setDepth(3);
+      (sprite.body as Phaser.Physics.Arcade.Body).setAllowGravity(false);
+      const label = this.add.text(x, GROUND_Y - 52, target.label, {
+        fontSize: '11px',
+        fontFamily: 'Arial Black, Arial',
+        color: '#FFE08A',
+        stroke: '#000000',
+        strokeThickness: 3,
+        resolution: TEXT_RESOLUTION,
+      }).setOrigin(0.5, 1).setDepth(4);
+      this.roadMarker = { sprite, label, passed: false };
+    }
+
+    const marker = this.roadMarker;
+    if (!marker) return;
+    (marker.sprite.body as Phaser.Physics.Arcade.Body).setVelocityX(-effectiveSpeed);
+    marker.label.x = marker.sprite.x;
+    if (!marker.passed && target && this.distanceTraveled >= target.passAt) {
+      marker.passed = true;
+      this.effects.showMilestoneText(target.passedText);
+      SoundGenerator.playCelebration();
+      Haptic.pattern([50, 30, 100]);
+    }
+    if (marker.sprite.x < -60) {
+      marker.sprite.destroy();
+      marker.label.destroy();
+      this.roadMarker = null;
+      this.roadTarget = null;
+    }
+  }
+
   private handleObstacleHit(_player: any, obstacle: any): void {
     if (this.isGameOver || this.showingRevivePrompt) return;
     // Track what killed us for contextual tips
@@ -1384,6 +1587,7 @@ export class GameScene extends Phaser.Scene {
     // Grant temporary invincibility
     this.isShielded = true;
     this.shieldTimer = REVIVE_INVINCIBILITY;
+    this.shieldOverlay?.destroy();
     this.shieldOverlay = this.add.rectangle(
       this.player.x, this.player.y,
       36, 52, 0x44FF44, 0.3
@@ -1429,11 +1633,19 @@ export class GameScene extends Phaser.Scene {
       zone: ZONE_NAMES[this.currentZone],
       revived: this.reviveCount > 0,
       first: this.isFirstRun,
+      mode: this.runSpec.mode,
     });
-    const challengeScore = getChallengeScore();
-    if (challengeScore !== null && finalScore >= challengeScore) {
-      // Once per page load, so it can be read against challenge_open
-      logEventOnce('challenge_beaten');
+    const runMetres = this.distanceTraveled / PX_PER_METRE;
+    if (this.runSpec.mode === 'rasta') {
+      if (this.runSpec.targetM !== null && Math.floor(runMetres) >= this.runSpec.targetM) {
+        logEventOnce('rasta_challenge_beaten');
+      }
+    } else {
+      const challengeScore = getChallengeScore();
+      if (challengeScore !== null && finalScore >= challengeScore) {
+        // Once per page load, so it can be read against challenge_open
+        logEventOnce('challenge_beaten');
+      }
     }
 
     // Teaching hints have no place in the death freeze-frame
@@ -1475,12 +1687,18 @@ export class GameScene extends Phaser.Scene {
     this.powerups.getChildren().forEach((obj) => {
       (obj as PowerUp).setSpeed(0);
     });
+    if (this.cairnMarker) (this.cairnMarker.body as Phaser.Physics.Arcade.Body).setVelocityX(0);
+    if (this.roadMarker) (this.roadMarker.sprite.body as Phaser.Physics.Arcade.Body).setVelocityX(0);
 
     // T+50ms: Camera begins slow zoom toward player
     const deathCause = this.lastHitObstacleType || 'pothole';
 
-    // Topi Vaapsi — drop a topi at this death's distance; always replaces any earlier drop
-    saveDroppedTopi(this.distanceTraveled, deathCause);
+    // Topi Vaapsi — drop a topi at this death's distance; always replaces any earlier drop.
+    // Not on the daily road: the topi is picked up on an endless run.
+    if (this.runSpec.mode !== 'rasta') saveDroppedTopi(this.distanceTraveled, deathCause);
+
+    // Daily road: today's best and number of tries (an older road from a link is not recorded)
+    const rastaRecord = this.runSpec.mode === 'rasta' ? recordRastaRun(this.runSpec.istDay, runMetres) : null;
 
     // force: replaces a zone-change zoom pulse if one happens to be running
     this.cameras.main.zoomTo(1.4, 600, 'Sine.easeInOut', true);
@@ -1515,8 +1733,9 @@ export class GameScene extends Phaser.Scene {
       Haptic.medium(60);
     });
 
-    // Save best score & update badge stats
-    ScoreManager.saveBestScore(this.distanceTraveled);
+    // Save best score & update badge stats. The all-time best (and the cairn at its
+    // distance) belongs to endless runs; the daily road keeps its own best per day.
+    if (this.runSpec.mode !== 'rasta') ScoreManager.saveBestScore(this.distanceTraveled);
     BadgeManager.updateStat('bestScore', ScoreManager.getScore());
 
     // Check badges
@@ -1577,6 +1796,8 @@ export class GameScene extends Phaser.Scene {
           challengeInfo: this.challengeTracker.challengeInfo,
           distance: this.distanceTraveled,
           sabhaComplete: challengeResult.allMohrasJustCollected,
+          run: this.runSpec,
+          rastaRecord,
         });
       });
     });
@@ -1792,6 +2013,8 @@ export class GameScene extends Phaser.Scene {
     this.isShielded = true;
     this.shieldTimer = SHIELD_DURATION;
     this.shieldText.setText('🛡️ SHAWL SHIELD').setAlpha(1);
+    // The daily road can hand out a power-up while one is active: replace, never stack, the glow
+    this.shieldOverlay?.destroy();
     this.shieldOverlay = this.add.rectangle(
       this.player.x, this.player.y,
       36, 52, 0x66CCFF, 0.25
@@ -1806,6 +2029,7 @@ export class GameScene extends Phaser.Scene {
   private activateSprint(): void {
     this.isSprintActive = true;
     this.sprintTimer = SPRINT_DURATION;
+    this.sprintOverlay?.destroy();
     this.sprintOverlay = this.add.rectangle(
       this.player.x, this.player.y,
       36, 52, 0xFF4444, 0.25
@@ -1828,6 +2052,7 @@ export class GameScene extends Phaser.Scene {
 
   private activateLightning(): void {
     this.lightningCharges = LIGHTNING_CHARGES;
+    this.lightningOverlay?.destroy();
     this.lightningOverlay = this.add.rectangle(
       this.player.x, this.player.y,
       36, 52, 0xFFDD00, 0.2
@@ -1850,6 +2075,7 @@ export class GameScene extends Phaser.Scene {
   private activateHealing(): void {
     this.isHealingActive = true;
     this.healingTimer = HEALING_DURATION;
+    this.healingOverlay?.destroy();
     this.healingOverlay = this.add.rectangle(
       this.player.x, this.player.y,
       36, 52, 0x3498DB, 0.25

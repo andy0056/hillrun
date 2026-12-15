@@ -22,6 +22,10 @@ export interface ScoreCardData {
   /** Run distance in metres. The line is left off the card when this is missing. */
   distanceM?: number | null;
   newBest?: boolean;
+  /** Daily road: the distance, in whole metres, is the big number (it is what
+   *  everyone on the same road compares) and the score goes underneath.
+   *  `newBest` then means today's best on the road. */
+  distanceFirst?: boolean;
 }
 
 export interface KhatamCardData {
@@ -300,25 +304,30 @@ function drawMilestone(ctx: Ctx, data: ScoreCardData): void {
   ctx.fillText(zone, centerX, top + capH / 2 + 8);
 
   const hasDistance = typeof data.distanceM === 'number' && data.distanceM > 0;
+  const distanceFirst = data.distanceFirst === true && hasDistance;
 
-  const label = data.newBest ? 'NAYA RECORD!' : 'SCORE';
+  const label = distanceFirst
+    ? (data.newBest ? 'AAJ KA BEST!' : 'DOORI')
+    : (data.newBest ? 'NAYA RECORD!' : 'SCORE');
   ctx.font = `700 40px ${BODY_FONT}`;
   ctx.fillStyle = data.newBest ? '#C0392B' : '#5C6370';
   ctx.fillText(label, centerX, hasDistance ? 648 : 690);
 
-  // The label sits just above the numerals: the score is capped a little
-  // smaller when the distance row is present so the two never touch.
-  const scoreText = `${data.score}`;
-  fitFont(ctx, scoreText, 900, DISPLAY_FONT, hasDistance ? 216 : 240, w - 90);
+  // The label sits just above the numerals: the big number is capped a little
+  // smaller when the second row is present so the two never touch.
+  const bigText = distanceFirst
+    ? `${Math.floor(data.distanceM as number).toLocaleString('en-IN')} m`
+    : `${data.score}`;
+  fitFont(ctx, bigText, 900, DISPLAY_FONT, hasDistance ? 216 : 240, w - 90);
   ctx.fillStyle = OUTLINE;
-  ctx.fillText(scoreText, centerX, hasDistance ? 792 : 840);
+  ctx.fillText(bigText, centerX, hasDistance ? 792 : 840);
 
   if (hasDistance) {
     ctx.fillStyle = '#D9D4C4';
     ctx.fillRect(x + 80, 892, w - 160, 6);
     ctx.font = `700 62px ${BODY_FONT}`;
     ctx.fillStyle = OUTLINE;
-    ctx.fillText(formatDistance(data.distanceM as number), centerX, 950);
+    ctx.fillText(distanceFirst ? `Score ${data.score}` : formatDistance(data.distanceM as number), centerX, 950);
   }
 }
 

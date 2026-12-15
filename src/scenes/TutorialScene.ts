@@ -4,6 +4,7 @@ import { SoundGenerator } from '../utils/SoundGenerator';
 import { Haptic } from '../utils/HapticManager';
 import { logEvent } from '../utils/Analytics';
 import { storage } from '../utils/SafeStorage';
+import { ENDLESS_RUN } from '../utils/Rasta';
 
 const HAS_PLAYED_KEY = 'hillrun-hasPlayed';
 
@@ -189,7 +190,7 @@ export class TutorialScene extends Phaser.Scene {
     this.leaving = true;
     logEvent('tutorial_skip', { step: this.step + 1 });
     SoundGenerator.playClick();
-    this.scene.start('GameScene');
+    this.scene.start('GameScene', ENDLESS_RUN);
   }
 
   private startStep(step: number): void {
@@ -457,7 +458,7 @@ export class TutorialScene extends Phaser.Scene {
     this.time.delayedCall(1500, () => {
       this.cameras.main.fadeOut(400, 0, 0, 0);
       this.cameras.main.once('camerafadeoutcomplete', () => {
-        this.scene.start('GameScene');
+        this.scene.start('GameScene', ENDLESS_RUN);
       });
     });
   }
