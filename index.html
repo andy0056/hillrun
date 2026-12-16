@@ -97,17 +97,60 @@
       border-radius: 4px;
       overflow: hidden;
       margin-bottom: 12px;
+      flex-shrink: 0;
     }
     #loading-bar {
-      width: 0%;
+      width: 60%;
       height: 100%;
       background: linear-gradient(90deg, #FFD700, #FF8C00);
       border-radius: 4px;
       transition: width 0.15s ease-out;
+      /* Moves from the first moment, while the game is still downloading: fast at first, then
+         slower and slower. BootScene takes over at 65%. */
+      animation: loading-download 12s cubic-bezier(0.1, 0.7, 0.3, 1);
+    }
+    @keyframes loading-download {
+      from { width: 3%; }
+      to { width: 60%; }
+    }
+    /* The two moves of the game, for something to learn while it loads */
+    #loading-moves {
+      display: flex;
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+    .loading-move {
+      width: 118px;
+      padding: 10px 6px 9px;
+      background: rgba(10, 30, 20, 0.28);
+      border-radius: 14px;
+      text-align: center;
+      font-size: 13px;
+      line-height: 1.35;
+      color: #fff;
+    }
+    .loading-move svg {
+      display: block;
+      width: 64px;
+      height: 56px;
+      margin: 0 auto 6px;
+    }
+    .loading-move b {
+      color: #FFE14D;
+      font-weight: 800;
+    }
+    .loading-move .keys { display: none; }
+    @media (hover: hover) and (pointer: fine) {
+      .loading-move .touch { display: none; }
+      .loading-move .keys { display: inline; }
+    }
+    #loading-overlay.boot-slow #loading-moves,
+    #loading-overlay.boot-failed #loading-moves {
+      display: none;
     }
     #loading-text {
-      font-size: 11px;
-      color: rgba(255,255,255,0.7);
+      font-size: 12px;
+      color: rgba(255,255,255,0.85);
     }
     /* Boot fallback: hidden until the watchdog script in <head> flags a slow or failed boot.
        "boot-slow" keeps the progress bar (the game may still arrive); "boot-failed" replaces it. */
@@ -123,6 +166,7 @@
     #loading-overlay.boot-failed #boot-fallback {
       display: flex;
     }
+    #loading-overlay.boot-slow #loading-text,
     #loading-overlay.boot-failed #loading-bar-container,
     #loading-overlay.boot-failed #loading-text {
       display: none;
@@ -151,6 +195,17 @@
       font: bold 16px system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
       cursor: pointer;
     }
+    /* A phone held sideways: the moves and the progress bar matter more than the scenery */
+    @media (max-height: 440px) {
+      #loading-mountains,
+      #loading-credit {
+        display: none;
+      }
+      #loading-subtitle,
+      #loading-moves {
+        margin-bottom: 14px;
+      }
+    }
   </style>
   <script>
     // Boot watchdog. Without it a bundle that fails to load, or a boot that throws, leaves the
@@ -159,6 +214,7 @@
     // browser too old to run the game.
     (function () {
       var BOOT_TIMEOUT_MS = 20000;
+      var WAITING_MS = 5000;
       var MESSAGES = {
         slow: 'Network slow hai, pahadon mein hota hai. Thoda ruko ya dobara try karo.',
         error: 'Arre, game load nahi ho paya. Network check karke dobara try karo.',
@@ -309,6 +365,13 @@
       window.addEventListener('hillrun:booted', onBooted);
       timer = setTimeout(function () { fail('slow'); }, BOOT_TIMEOUT_MS);
 
+      // Still downloading after a few seconds: say that it is on its way. BootScene writes its
+      // own steps here as soon as the game's code has arrived.
+      setTimeout(function () {
+        var text = document.getElementById('loading-text');
+        if (text && text.textContent === 'Loading...') text.textContent = 'Network thoda slow hai. Aa raha hai...';
+      }, WAITING_MS);
+
       // No module-script support means the bundle will never even start: say so now, not in 20 s.
       if (!('noModule' in document.createElement('script'))) fail('old');
     })();
@@ -324,6 +387,23 @@
         <polygon points="0,60 40,15 80,45 120,8 160,40 200,12 240,35 280,20 280,60" fill="rgba(255,255,255,0.15)"/>
         <polygon points="0,60 30,30 70,50 110,20 150,48 190,25 230,42 270,30 280,60" fill="rgba(255,255,255,0.1)"/>
       </svg>
+    </div>
+    <div id="loading-moves">
+      <div class="loading-move">
+        <svg viewBox="0 0 64 56" fill="none" aria-hidden="true">
+          <circle cx="32" cy="44" r="6" fill="#fff"/>
+          <circle cx="32" cy="44" r="10.5" stroke="#fff" stroke-opacity="0.5" stroke-width="2"/>
+          <path d="M32 28V7M23 16l9-9 9 9" stroke="#FFE14D" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <b><span class="touch">Tap</span><span class="keys">Space</span></b><br>to jump
+      </div>
+      <div class="loading-move">
+        <svg viewBox="0 0 64 56" fill="none" aria-hidden="true">
+          <circle cx="32" cy="10" r="6" fill="#fff"/>
+          <path d="M32 22v26M23 39l9 9 9-9" stroke="#FFE14D" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <b><span class="touch">Swipe down</span><span class="keys">Down arrow</span></b><br>to slide
+      </div>
     </div>
     <div id="loading-bar-container">
       <div id="loading-bar"></div>

@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { fitCamera } from '../utils/View';
 import { buttonFace } from '../art/uiArt';
-import { GAME_WIDTH, GAME_HEIGHT, TEXT_RESOLUTION, ASSET_SCALE, getChallengeScore, ZONE_2_THRESHOLD, ZONE_3_THRESHOLD, DEATH_CAPTIONS, PX_PER_METRE, FONT_DISPLAY, FONT_BODY, CREATOR_NAME } from '../config';
+import { GAME_WIDTH, GAME_HEIGHT, TEXT_RESOLUTION, ASSET_SCALE, getChallengeScore, getOpenChallenge, ZONE_STEPS, ZONE_2_THRESHOLD, ZONE_3_THRESHOLD, DEATH_CAPTIONS, PX_PER_METRE, FONT_DISPLAY, FONT_BODY, CREATOR_NAME } from '../config';
 import { ScoreManager } from '../utils/ScoreManager';
 import { SoundGenerator } from '../utils/SoundGenerator';
 import { renderScoreCard, renderDeathMemeCard, SCORE_CARD_FILENAME, KHATAM_CARD_FILENAME } from '../utils/ScoreCardGenerator';
@@ -14,21 +14,12 @@ import { ObstacleType } from '../objects/Obstacle';
 import { Haptic } from '../utils/HapticManager';
 import { ChallengeDefinition, getDailyStreak, isDailyChallengeCompleted } from '../utils/DailyChallenge';
 import { getDroppedTopi } from '../utils/TopiTracker';
-import { CostumeManager } from '../utils/CostumeManager';
+import { COSTUMES, CostumeId, CostumeManager } from '../utils/CostumeManager';
 import { EffectsManager } from '../utils/EffectsManager';
 import { RunSpec, RastaRecord, runSpecFrom, buildRastaUrl, todayIstDay, formatMetres } from '../utils/Rasta';
 import { rastaCardName, rastaName, rastaTitle } from '../sim/rastaDay';
-
-// Contextual death tips with Himachali flavor
-const DEATH_TIPS: Record<string, string> = {
-  'pothole': 'Bhaiji, tap karke jump karo! Pothole se bacho!',
-  'monkey': 'Oye! Bandar se bachne ke liye jump time karo!',
-  'cow': 'Ara, double-tap se double jump kar sakta hai!',
-  'yak': 'Yak bada hai, bhaiji! Jaldi jump maar!',
-  'landslide': 'Landslide! Aage dekh ke chal, ara!',
-  'temple-bell': 'Temple bell! Swipe down karke slide kar, bhaiji!',
-  'hrtc-bus': 'Bus ka horn suna? Uske baad turant jump maar!',
-};
+import { nextGoal, nextRoadGoal } from '../sim/goal';
+import { logEvent, scoreBucket } from '../utils/Analytics';
 
 // Taps that began during the run are ignored for this long after the screen opens.
 const INPUT_GUARD_MS = 400;
@@ -63,6 +54,13 @@ export class GameOverScene extends Phaser.Scene {
     run?: RunSpec;
     /** Daily road: today's best after this run (null for an older road from a link). */
     rastaRecord?: RastaRecord | null;
+    /** What went wrong in the crash, and what to do about it */
+    tip?: string;
+    /** The player's best score before this run */
+    bestBefore?: number;
+    applesEarned?: number;
+    /** Outfits this run unlocked */
+    newOutfits?: CostumeId[];
   }): void {
     fitCamera(this);
     const tS = 1 / ASSET_SCALE;
@@ -155,7 +153,7 @@ export class GameOverScene extends Phaser.Scene {
           resolution: TEXT_RESOLUTION,
         }).setOrigin(0.5), 1.1, 600);
       } else if (rasta.targetM !== null) {
-        this.add.text(GAME_WIDTH / 2, 165, `\u{1F624} So close! ${formatMetres(rasta.targetM)} m paar karna tha`, {
+        this.add.text(GAME_WIDTH / 2, 165, `\u{1F624} ${formatMetres(rasta.targetM)} m paar karna tha`, {
           fontSize: '12px',
           fontFamily: FONT_BODY,
           color: '#FFA500',
@@ -190,8 +188,8 @@ export class GameOverScene extends Phaser.Scene {
           repeat: -1,
           ease: 'Sine.easeInOut',
         });
-      } else {
-        this.add.text(GAME_WIDTH / 2, 165, `\u{1F624} So close! Beat ${challenge} next time!`, {
+      } else if (getOpenChallenge() !== null) {
+        this.add.text(GAME_WIDTH / 2, 165, `\u{1F624} Score to beat: ${challenge}`, {
           fontSize: '12px',
           fontFamily: FONT_BODY,
           color: '#FFA500',
@@ -203,8 +201,13 @@ export class GameOverScene extends Phaser.Scene {
     // Kullu divider
     this.add.tileSprite(GAME_WIDTH / 2 - 80, rasta || challenge !== null ? 185 : 170, 160, 6, 'kullu-border').setOrigin(0, 0).setAlpha(0.5).setTileScale(tS, tS);
 
+    const fitLabel = (label: Phaser.GameObjects.Text, maxWidth: number): void => {
+      label.setScale(1);
+      if (label.width > maxWidth) label.setScale(maxWidth / label.width);
+    };
+
     // Score (distance on the daily road)
-    this.add.text(GAME_WIDTH / 2, 215, rasta ? `${formatMetres(runMetres)} m` : `Score: ${score}`, {
+    const scoreText = this.add.text(GAME_WIDTH / 2, 212, rasta ? `${formatMetres(runMetres)} m` : `Score: ${score}`, {
       fontSize: '28px',
       fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#FFFFFF',
@@ -213,15 +216,26 @@ export class GameOverScene extends Phaser.Scene {
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5);
 
+    // Apples this run put in the wallet
+    if (data.applesEarned) {
+      this.add.text(scoreText.x + scoreText.width / 2 + 10, 212, `+${data.applesEarned} \u{1F34E}`, {
+        fontSize: '14px',
+        fontFamily: FONT_DISPLAY, fontStyle: '900',
+        color: '#FFB3A7',
+        resolution: TEXT_RESOLUTION,
+      }).setOrigin(0, 0.5);
+    }
+
     // Best score
     const best = ScoreManager.getBestScore();
-    const isNewBest = score >= best && score > 0;
+    const bestBefore = data.bestBefore ?? best;
+    const isNewBest = !rasta && score > bestBefore;
 
     if (rasta) {
       // Today's best on this road. The first try of the day is today's best by
       // default, so the celebration waits for a run that beats an earlier one.
       if (rastaRecord && rastaRecord.newBest && rastaRecord.runs > 1) {
-        pulse(this.add.text(GAME_WIDTH / 2, 255, '\u{1F3C6} AAJ KA NAYA BEST! \u{1F3C6}', {
+        pulse(this.add.text(GAME_WIDTH / 2, 243, '\u{1F3C6} AAJ KA NAYA BEST! \u{1F3C6}', {
           fontSize: '18px',
           fontFamily: FONT_DISPLAY, fontStyle: '900',
           color: '#FFD700',
@@ -233,7 +247,7 @@ export class GameOverScene extends Phaser.Scene {
         const line = rastaRecord
           ? `Aaj ka best: ${formatMetres(rastaRecord.best)} m \u00B7 Score ${score}`
           : `${rastaName(rasta.istDay)} \u00B7 Score ${score}`;
-        this.add.text(GAME_WIDTH / 2, 255, line, {
+        this.add.text(GAME_WIDTH / 2, 243, line, {
           fontSize: '15px',
           fontFamily: FONT_BODY,
           color: '#CCCCCC',
@@ -241,7 +255,7 @@ export class GameOverScene extends Phaser.Scene {
         }).setOrigin(0.5);
       }
     } else if (isNewBest) {
-      const newBestText = this.add.text(GAME_WIDTH / 2, 255, '\u{1F3C6} NEW BEST! \u{1F3C6}', {
+      const newBestText = this.add.text(GAME_WIDTH / 2, 243, '\u{1F3C6} NEW BEST! \u{1F3C6}', {
         fontSize: '18px',
         fontFamily: FONT_DISPLAY, fontStyle: '900',
         color: '#FFD700',
@@ -260,7 +274,7 @@ export class GameOverScene extends Phaser.Scene {
         ease: 'Sine.easeInOut',
       });
     } else {
-      this.add.text(GAME_WIDTH / 2, 255, `Best: ${best}`, {
+      this.add.text(GAME_WIDTH / 2, 243, `Best: ${best}`, {
         fontSize: '16px',
         fontFamily: FONT_BODY,
         color: '#CCCCCC',
@@ -268,16 +282,25 @@ export class GameOverScene extends Phaser.Scene {
       }).setOrigin(0.5);
     }
 
-    // ─── Contextual Death Tip ───
-    const tip = DEATH_TIPS[deathCause] || DEATH_TIPS['pothole'];
-    this.add.text(GAME_WIDTH / 2, 285, tip, {
-      fontSize: '11px',
-      fontFamily: FONT_BODY,
+    // ─── The next thing to aim for, and one tip on how to get there ───
+    const goal = this.add.text(GAME_WIDTH / 2, 266, this.goalLine(data, rasta ? { metres: runMetres, target: rasta.targetM } : null, bestBefore), {
+      fontSize: '14px',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#FFD700',
       stroke: '#000000',
-      strokeThickness: 1,
+      strokeThickness: 2,
       resolution: TEXT_RESOLUTION,
     }).setOrigin(0.5);
+    fitLabel(goal, GAME_WIDTH - 24);
+    if (data.tip) {
+      const tip = this.add.text(GAME_WIDTH / 2, 288, `\u{1F4A1} ${data.tip}`, {
+        fontSize: '12px',
+        fontFamily: FONT_BODY,
+        color: '#FFFFFF',
+        resolution: TEXT_RESOLUTION,
+      }).setOrigin(0.5);
+      fitLabel(tip, GAME_WIDTH - 24);
+    }
 
     // ─── Daily Challenge Result ───
     const chInfo = data.challengeInfo;
@@ -289,7 +312,7 @@ export class GameOverScene extends Phaser.Scene {
       if (chComplete) {
         const streak = getDailyStreak();
         const streakStr = streak > 1 ? ` \u{1F525}${streak} streak!` : '';
-        const chText = this.add.text(GAME_WIDTH / 2, 305, `\u{1F64F} ${chInfo.devta} ka aashirwad mila!${streakStr}`, {
+        const chText = this.add.text(GAME_WIDTH / 2, 309, `\u{1F64F} ${chInfo.devta} ka aashirwad mila!${streakStr}`, {
           fontSize: '12px',
           fontFamily: FONT_DISPLAY, fontStyle: '900',
           color: '#44FF44',
@@ -306,7 +329,7 @@ export class GameOverScene extends Phaser.Scene {
       } else if (isDailyChallengeCompleted()) {
         // Earned in an earlier run today: nothing left to chase until tomorrow,
         // so do not tell the player to try again.
-        this.add.text(GAME_WIDTH / 2, 305, `\u2705 Aaj ka challenge poora \u2014 kal naya!`, {
+        this.add.text(GAME_WIDTH / 2, 309, `\u2705 Aaj ka challenge poora \u2014 kal naya!`, {
           fontSize: '10px',
           fontFamily: FONT_BODY,
           color: '#9BE7A0',
@@ -314,7 +337,7 @@ export class GameOverScene extends Phaser.Scene {
         }).setOrigin(0.5);
         retryOffset = 25;
       } else if (chProgress) {
-        this.add.text(GAME_WIDTH / 2, 305, `\u{1F3AF} ${chInfo.title}: ${chProgress.current}/${chProgress.target} \u2014 try again!`, {
+        this.add.text(GAME_WIDTH / 2, 309, `\u{1F3AF} ${chInfo.title}: ${chProgress.current}/${chProgress.target} \u2014 try again!`, {
           fontSize: '10px',
           fontFamily: FONT_BODY,
           color: '#FFD700',
@@ -371,6 +394,7 @@ export class GameOverScene extends Phaser.Scene {
     }).setOrigin(0, 0).setInteractive({ useHandCursor: true });
     onTap(menuBtn, () => {
       SoundGenerator.playClick();
+      logEvent('after_run', { action: 'menu', score: scoreBucket(score) });
       this.scene.start('MenuScene');
     });
 
@@ -378,6 +402,7 @@ export class GameOverScene extends Phaser.Scene {
     onTap(retryBtn, () => {
       SoundGenerator.playClick();
       Haptic.light(15);
+      logEvent('after_run', { action: 'retry', score: scoreBucket(score) });
       // The same run again: endless, or the same road with the same distance to beat
       this.scene.start('GameScene', run);
     }, Infinity);
@@ -418,11 +443,6 @@ export class GameOverScene extends Phaser.Scene {
       .then(() => { cardsSettled = true; });
 
     // ─── Share: one primary action, three small ones ───
-    const fitLabel = (label: Phaser.GameObjects.Text, maxWidth: number): void => {
-      label.setScale(1);
-      if (label.width > maxWidth) label.setScale(maxWidth / label.width);
-    };
-
     // Primary: WhatsApp. Dark text on the light brand green, so it cannot be
     // mistaken for the retry button above it.
     const waY = 411 + retryOffset;
@@ -645,5 +665,36 @@ export class GameOverScene extends Phaser.Scene {
 
     // Fade in (faster for quicker retry)
     this.cameras.main.fadeIn(200, 0, 0, 0);
+  }
+
+  /** What to chase next, in one line: what this run only just missed. */
+  private goalLine(
+    data: { score: number; newOutfits?: CostumeId[] },
+    road: { metres: number; target: number | null } | null,
+    bestBefore: number,
+  ): string {
+    const outfits = COSTUMES.filter(c => data.newOutfits?.includes(c.id)).map(c => c.name);
+    if (outfits.length) return `\u{1F381} New outfit: ${outfits.join(', ')}!`;
+    if (road) {
+      const next = nextRoadGoal(road.metres, road.target);
+      return next.round
+        ? `\u{1F3C1} ${next.left} m more to ${formatMetres(next.at)} m`
+        : `\u{1F3C1} ${formatMetres(next.left)} m more to beat the challenge`;
+    }
+    const unlocked = CostumeManager.getUnlocked();
+    const next = nextGoal({
+      score: data.score,
+      best: bestBefore,
+      friend: getOpenChallenge(),
+      zones: ZONE_STEPS,
+      outfits: COSTUMES.filter(c => Number.isFinite(c.threshold) && !unlocked.includes(c.id))
+        .map(c => ({ name: c.name, at: c.threshold })),
+    });
+    switch (next.kind) {
+      case 'friend': return `\u{1F3C1} ${next.left} more to beat the challenge`;
+      case 'best': return `\u{1F3C1} ${next.left} more for a new best`;
+      case 'outfit': return `\u{1F3C1} ${next.left} more for the ${next.name} outfit`;
+      default: return `\u{1F3C1} ${next.left} more to ${next.name}`;
+    }
   }
 }

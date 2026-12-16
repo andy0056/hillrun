@@ -27,7 +27,10 @@ export class BootScene extends Phaser.Scene {
     const text = document.getElementById('loading-text');
 
     const setProgress = (pct: number, label: string) => {
-      if (bar) bar.style.width = `${pct}%`;
+      if (bar) {
+        bar.style.animation = 'none'; // index.html moves it while the game downloads
+        bar.style.width = `${pct}%`;
+      }
       if (text) text.textContent = label;
     };
 
@@ -49,10 +52,10 @@ export class BootScene extends Phaser.Scene {
     // The progress shown while a step runs, then the step itself.
     const steps: Array<{ pct: number; label: string; run: () => void }> = [
       // Every texture is painted in code (src/art), so nothing is downloaded
-      { pct: 5, label: 'Painting the runner...', run: () => bakeArt(this, runnerArt()) },
-      { pct: 30, label: 'Painting the valley...', run: () => bakeArt(this, sceneryArt()) },
-      { pct: 60, label: 'Adding details...', run: () => { bakeArt(this, hazardArt()); bakeArt(this, pickupArt()); } },
-      { pct: 95, label: 'Almost ready...', run: () => { SoundGenerator.init(); Haptic.init(); } },
+      { pct: 65, label: 'Painting the runner...', run: () => bakeArt(this, runnerArt()) },
+      { pct: 75, label: 'Painting the valley...', run: () => bakeArt(this, sceneryArt()) },
+      { pct: 85, label: 'Adding details...', run: () => { bakeArt(this, hazardArt()); bakeArt(this, pickupArt()); } },
+      { pct: 96, label: 'Almost ready...', run: () => { SoundGenerator.init(); Haptic.init(); } },
     ];
 
     try {

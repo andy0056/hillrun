@@ -1,15 +1,19 @@
 import Phaser from 'phaser';
-import { JUMP_VELOCITY, DOUBLE_JUMP_VELOCITY, GROUND_Y, SLIDE_DURATION, SLIDE_BODY_HEIGHT } from '../config';
+import { GRAVITY, JUMP_VELOCITY, DOUBLE_JUMP_VELOCITY, DROP_VELOCITY, GROUND_Y, SLIDE_DURATION, SLIDE_BODY_HEIGHT } from '../config';
 import { SoundGenerator } from '../utils/SoundGenerator';
 import { CostumeManager } from '../utils/CostumeManager';
+import { Ahead, JumpPhysics, blocksTakeoff, dropIsClear, landsSoon, midAirTap, secondJumpSpeed } from '../sim/tap';
 
 const DEFAULT_TEXTURE_PREFIX = 'runner';
 
 type RunnerAction = 'run' | 'jump' | 'dead' | 'slide';
 
+const PHYSICS: JumpPhysics = { gravity: GRAVITY, jump: -JUMP_VELOCITY, secondJump: -DOUBLE_JUMP_VELOCITY };
 
-// A tap this long before touchdown, with both jumps used up, jumps on landing
-const JUMP_BUFFER_MS = 130;
+// A slide goes on this long (s) past its end if a bell is about to reach the runner:
+// it must never stand them up right into one.
+const SLIDE_BELL_GRACE = 0.08;
+
 export class Player extends Phaser.Physics.Arcade.Sprite {
   private hasDoubleJumped: boolean = false;
   private _isSliding: boolean = false;
@@ -98,79 +102,173 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     return Player.animKey(this.texturePrefix, action);
   }
 
-  private jumpBufferedAt = -Infinity;
+  // ─── Taps and swipes ───
+  // A tap or swipe is never thrown away because of what the runner happens to be
+  // doing. What cannot be done this instant is kept, and done at the first moment
+  // it can be (see updateMoves and land).
 
+  // A tap made just before touchdown, waiting for it
+  private jumpOnLanding = false;
+  // A tap made during a slide, waiting for the bell overhead to pass
+  private tapAfterBell = false;
+  // A swipe made in the air: slide on touchdown, and drop there once nothing is below
+  private slideOnLanding = false;
+
+  private get onGround(): boolean {
+    const body = this.body as Phaser.Physics.Arcade.Body;
+    return body.blocked.down || body.touching.down;
+  }
+
+  /** Feet above the road (px) and upward speed (px/s) */
+  private get flight(): { height: number; up: number } {
+    const body = this.body as Phaser.Physics.Arcade.Body;
+    return { height: Math.max(0, GROUND_Y - body.bottom), up: -body.velocity.y };
+  }
+
+  /** A tap. `ahead`: what is on the road in front of the runner. */
+  tap(ahead: readonly Ahead[]): void {
+    if (this._isSliding) {
+      if (blocksTakeoff(ahead.filter(a => a.bell), PHYSICS)) this.tapAfterBell = true;
+      else this.jump();
+      return;
+    }
+    if (this.onGround) {
+      this.jump();
+      return;
+    }
+    // A tap after a swipe takes the swipe back
+    this.slideOnLanding = false;
+    if (!this.hasDoubleJumped && midAirTap(this.flight, ahead, PHYSICS) === 'second') this.jump();
+    else if (landsSoon(this.flight, GRAVITY)) this.jumpOnLanding = true;
+  }
+
+  /** A swipe down. In the air it is a quick way back to the road, then a slide. */
+  swipeDown(ahead: readonly Ahead[]): void {
+    this.jumpOnLanding = false;
+    this.tapAfterBell = false;
+    if (this.onGround) {
+      this.slide();
+      return;
+    }
+    this.slideOnLanding = true;
+    this.dropIfClear(ahead);
+  }
+
+  private dropIfClear(ahead: readonly Ahead[]): void {
+    const body = this.body as Phaser.Physics.Arcade.Body;
+    if (body.velocity.y >= DROP_VELOCITY) return;
+    if (dropIsClear(this.flight, ahead, DROP_VELOCITY, GRAVITY)) body.setVelocityY(DROP_VELOCITY);
+  }
+
+  /** Every frame: finishes the slide, and does the taps and swipes that had to wait. */
+  updateMoves(delta: number, ahead: readonly Ahead[]): void {
+    if (this._isSliding) {
+      const bells = ahead.filter(a => a.bell);
+      if (this.tapAfterBell && !blocksTakeoff(bells, PHYSICS)) {
+        this.jump();
+        return;
+      }
+      this.slideTimer -= delta;
+      if (this.slideTimer <= 0 && !bells.some(b => b.from < SLIDE_BELL_GRACE && b.to > 0)) this.endSlide();
+    } else if (this.slideOnLanding && !this.onGround) {
+      this.dropIfClear(ahead);
+    }
+  }
+
+  /** Forgets anything still waiting (a revive starts clean) */
+  clearHeldMoves(): void {
+    this.jumpOnLanding = false;
+    this.tapAfterBell = false;
+    this.slideOnLanding = false;
+  }
+
+  /** The jump itself: off the road, out of a slide, or a second one in the air. */
   jump(): void {
     const body = this.body as Phaser.Physics.Arcade.Body;
-    const isOnGround = body.blocked.down || body.touching.down;
+    // Two taps in one frame: already taking off
+    if (this.onGround && body.velocity.y < 0) return;
+    if (this._isSliding) this.endSlide();
+    this.tapAfterBell = false;
+    this.jumpOnLanding = false;
 
-    if (this._isSliding) return; // Can't jump while sliding
-
-    if (isOnGround) {
+    if (this.onGround) {
       body.setVelocityY(JUMP_VELOCITY);
       this.play(this.animFor('jump'));
       this.hasDoubleJumped = false;
       SoundGenerator.playJump();
     } else if (!this.hasDoubleJumped) {
-      // Double jump (60% of normal jump)
-      body.setVelocityY(DOUBLE_JUMP_VELOCITY);
+      body.setVelocityY(-secondJumpSpeed(this.flight.up, PHYSICS.secondJump));
       this.hasDoubleJumped = true;
-      SoundGenerator.playJump();
+      SoundGenerator.playDoubleJump();
     } else {
-      // Both jumps spent: remember the tap, so one made just before touchdown still counts
-      this.jumpBufferedAt = this.scene.time.now;
+      return;
     }
+    this.squashJump();
   }
 
-  /** True once if a spent-jump tap came within JUMP_BUFFER_MS of this landing */
-  consumeBufferedJump(): boolean {
-    const buffered = this.scene.time.now - this.jumpBufferedAt <= JUMP_BUFFER_MS;
-    this.jumpBufferedAt = -Infinity;
-    return buffered;
-  }
-
-  slide(): void {
+  private slide(): void {
+    // A second swipe starts the slide over: the first one may have come too early
+    this.slideTimer = SLIDE_DURATION;
+    if (this._isSliding) return;
     const body = this.body as Phaser.Physics.Arcade.Body;
-    const isOnGround = body.blocked.down || body.touching.down;
-
-    if (!isOnGround || this._isSliding) return;
 
     this._isSliding = true;
-    this.slideTimer = SLIDE_DURATION;
 
     // Shrink collision body — keep feet at ground level
     body.setSize(24, SLIDE_BODY_HEIGHT);
     body.setOffset(4, 48 - SLIDE_BODY_HEIGHT); // Offset to keep at ground
 
     this.play(this.animFor('slide'));
-    this.setDisplaySize(32, 48); // Keep display size, the sprite itself looks crouched
-  }
-
-  updateSlide(delta: number): void {
-    if (!this._isSliding) return;
-    this.slideTimer -= delta;
-    if (this.slideTimer <= 0) {
-      this.endSlide();
-    }
+    this.resetScale(); // Keep display size, the sprite itself looks crouched
   }
 
   private endSlide(): void {
     this._isSliding = false;
     this.slideTimer = 0;
+    this.lastSlideEndAt = this.scene.time.now;
     const body = this.body as Phaser.Physics.Arcade.Body;
     body.setSize(24, 44);
     body.setOffset(4, 4);
     this.play(this.animFor('run'));
   }
 
+  private lastSlideEndAt = -Infinity;
+  private lastLandingAt = -Infinity;
+
+  /** What the runner was doing, for working out why they were hit */
+  get situation(): { airborne: boolean; up: number; sliding: boolean; sinceLanding: number; sinceSlide: number; usedSecondJump: boolean } {
+    const { height, up } = this.flight;
+    const now = this.scene.time.now;
+    return {
+      airborne: height > 1,
+      up,
+      sliding: this._isSliding,
+      sinceLanding: now - this.lastLandingAt,
+      sinceSlide: now - this.lastSlideEndAt,
+      usedSecondJump: this.hasDoubleJumped,
+    };
+  }
+
   get isSliding(): boolean {
     return this._isSliding;
   }
 
+  /** Touchdown: goes straight into the slide or the jump that was waiting for it. */
   land(): void {
+    const jumpNow = this.jumpOnLanding;
+    const slideNow = this.slideOnLanding;
+    this.lastLandingAt = this.scene.time.now;
+    this.clearHeldMoves();
     if (this._isSliding) return; // Don't interrupt slide
-    this.play(this.animFor('run'));
-    SoundGenerator.playLand();
+    if (slideNow) {
+      this.slide();
+    } else if (jumpNow) {
+      this.jump();
+    } else {
+      this.play(this.animFor('run'));
+      this.squashLand();
+      SoundGenerator.playLand();
+    }
   }
 
   die(): void {
@@ -194,7 +292,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   }
 
   /** Squash-stretch on jump launch */
-  squashJump(): void {
+  private squashJump(): void {
     this.resetScale();
     this.scene.tweens.add({
       targets: this,
@@ -208,7 +306,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   }
 
   /** Squash on landing */
-  squashLand(): void {
+  private squashLand(): void {
     this.resetScale();
     this.scene.tweens.add({
       targets: this,

@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import type { ObstacleType } from './objects/Obstacle';
+import { START_SPEED, TOP_SPEED } from './sim/pace';
 
 // Game dimensions (portrait mobile-first)
 export const GAME_WIDTH = 360;
@@ -25,34 +25,21 @@ export const JUMP_VELOCITY = -400;
 // The earlier value of 13 put the bell's bottom at 492.4, inside the slide body.
 export const TEMPLE_BELL_Y_OFFSET = 22;
 
-// Speed
-export const INITIAL_SPEED = 200;
-export const SPEED_INCREMENT = 0.3;
-export const MAX_SPEED = 500;
+// Speed. An endless run follows the curve in sim/pace.ts.
+export const INITIAL_SPEED = START_SPEED;
+export const MAX_SPEED = TOP_SPEED;
+// The daily road keeps its own straight ramp (per 16.67 ms): its roads are laid out
+// for it (sim/course.ts), and everyone must run them at the same speed.
+export const ROAD_SPEED_INCREMENT = 0.3;
 
-// Spawning
-export const OBSTACLE_SPAWN_MIN = 1200;
-export const OBSTACLE_SPAWN_MAX = 2200;
+// Spawning: the road (s at the starting speed) before the first obstacle of a run.
+// Later gaps are in sim/pace.ts.
+export const FIRST_GAP_MIN_T = 1.2;
+export const FIRST_GAP_MAX_T = 2.2;
 
-// Minimum gap between obstacles (derived from jump physics)
-// Vulnerability window = 0.462s + 0.1s safety buffer, rounded to 0.6s
-export const MIN_OBSTACLE_GAP_TIME = 1.2;
-
-// ─── Pahadi Road Director: authored obstacle patterns ───
-// dt is the time (seconds) after the chunk's first obstacle — converted to a
-// pixel offset at spawn time using the CURRENT speed, so a pattern's reaction
-// window stays constant in seconds regardless of how fast the run has gotten.
-export interface ChunkObstacleDef { type: ObstacleType; dt: number; }
-export interface ChunkDef { name: string; obstacles: ChunkObstacleDef[]; }
-
-export const DOUBLE_CHUNKS: ChunkDef[] = [
-  { name: 'PWD Special', obstacles: [{ type: 'pothole', dt: 0 }, { type: 'pothole', dt: 0.5 }] },
-  { name: 'Cattle Jam', obstacles: [{ type: 'cow', dt: 0 }, { type: 'yak', dt: 0.6 }] },
-  { name: 'Bandar Bridge', obstacles: [{ type: 'monkey', dt: 0 }, { type: 'temple-bell', dt: 0.5 }] },
-  { name: 'Double Landslide', obstacles: [{ type: 'landslide', dt: 0 }, { type: 'landslide', dt: 0.55 }] },
-  { name: 'Bell then Beast', obstacles: [{ type: 'temple-bell', dt: 0 }, { type: 'cow', dt: 0.55 }] },
-  { name: 'Pothole Pair', obstacles: [{ type: 'pothole', dt: 0 }, { type: 'monkey', dt: 0.45 }] },
-];
+// Pahadi Road Director: the authored obstacle patterns
+export { DOUBLE_CHUNKS, TRIPLE_CHUNKS } from './sim/patterns';
+export type { ChunkDef, ChunkObstacleDef } from './sim/patterns';
 
 // The Chai Stall — persistent apple wallet shop
 export const CHAI_STALL_KADAK_CHAI_COST = 30;   // next-run speed head-start + brief shield
@@ -76,15 +63,6 @@ export const BUS_EVENT_MAX = 18000;
 export const BUS_HORN_LEAD_TIME = 1200;  // ms the horn plays before the bus is visible
 export const BUS_SPEED_MULTIPLIER = 1.4;
 
-export const TRIPLE_CHUNKS: ChunkDef[] = [
-  { name: 'Convoy', obstacles: [{ type: 'pothole', dt: 0 }, { type: 'pothole', dt: 0.4 }, { type: 'pothole', dt: 0.8 }] },
-  { name: 'Full Jam', obstacles: [{ type: 'cow', dt: 0 }, { type: 'pothole', dt: 0.45 }, { type: 'yak', dt: 0.9 }] },
-  { name: 'Slide Sandwich', obstacles: [{ type: 'pothole', dt: 0 }, { type: 'temple-bell', dt: 0.4 }, { type: 'pothole', dt: 0.8 }] },
-  { name: 'Triple Threat', obstacles: [{ type: 'monkey', dt: 0 }, { type: 'landslide', dt: 0.4 }, { type: 'monkey', dt: 0.8 }] },
-  { name: 'Bell Gauntlet', obstacles: [{ type: 'temple-bell', dt: 0 }, { type: 'pothole', dt: 0.45 }, { type: 'temple-bell', dt: 0.9 }] },
-  { name: 'Chaos Convoy', obstacles: [{ type: 'landslide', dt: 0 }, { type: 'cow', dt: 0.5 }, { type: 'pothole', dt: 1.0 }] },
-];
-export const MIN_SPAWN_INTERVAL = 1200;
 export const APPLE_SPAWN_MIN = 2000;
 export const APPLE_SPAWN_MAX = 4000;
 
@@ -92,9 +70,6 @@ export const APPLE_SPAWN_MAX = 4000;
 export const APPLE_SCORE_BONUS = 50;
 export const FEATHER_SCORE_BONUS = 75;
 export const DHAM_SCORE_BONUS = 100;
-
-// Speed milestones
-export const SPEED_MILESTONE_INTERVAL = 100;
 
 // Combo system
 export const COMBO_TIMEOUT = 3000;       // ms before combo resets
@@ -105,15 +80,25 @@ export const SHIELD_DURATION = 8000;     // ms
 export const POWERUP_SPAWN_MIN = 20000;  // ms
 export const POWERUP_SPAWN_MAX = 30000;  // ms
 
-// Zone system (score thresholds)
-export const ZONE_2_THRESHOLD = 1000;    // Shimla Ridge
-export const ZONE_3_THRESHOLD = 2500;    // Spiti Valley
+// Zone system (score thresholds). Distance alone reaches them about 45 s and 105 s
+// into an endless run; tests/pace.test.ts holds them to that.
+export const ZONE_2_THRESHOLD = 650;     // Shimla Ridge
+export const ZONE_3_THRESHOLD = 1900;    // Spiti Valley
+// The daily road keeps the places it has always had: it is the same road for everyone
+export const ROAD_ZONE_2_THRESHOLD = 1000;
+export const ROAD_ZONE_3_THRESHOLD = 2500;
+// The valleys still ahead, as something to aim for
+export const ZONE_STEPS = [
+  { name: 'Shimla', at: ZONE_2_THRESHOLD },
+  { name: 'Spiti', at: ZONE_3_THRESHOLD },
+];
 
 // Score celebrations
 export const SCORE_CELEBRATION_INTERVAL = 500;
 
 // Double jump & slide
 export const DOUBLE_JUMP_VELOCITY = -240;
+export const DROP_VELOCITY = 650;        // a swipe down in the air heads for the road this fast
 export const SLIDE_DURATION = 400;
 export const SLIDE_BODY_HEIGHT = 22;
 
@@ -154,8 +139,8 @@ export const MILESTONES: Array<{ score: number; text: string }> = [
 ];
 
 // Near-miss detection
-export const NEAR_MISS_THRESHOLD = 15;   // px gap to count as near-miss
-export const NEAR_MISS_COOLDOWN = 3000;  // ms between near-miss bubbles
+export const NEAR_MISS_GAP = 14;         // closest the two hitboxes came (px) to count as a near miss
+export const NEAR_MISS_COOLDOWN = 10000; // ms between near-miss bubbles (every near miss still counts)
 
 // Speech bubble text pools (Himachali slang & lingo)
 // House rule for every line here and in DEATH_CAPTIONS: a devta is only ever the
@@ -352,6 +337,18 @@ export function getChallengeScore(): number | null {
   return isNaN(score) || score <= 0 ? null : score;
 }
 
+let challengeBeaten = false;
+
+/** The link stays in the address bar, but a friend's score is only beaten once. */
+export function markChallengeBeaten(): void {
+  challengeBeaten = true;
+}
+
+/** A friend's score that is still to be beaten */
+export function getOpenChallenge(): number | null {
+  return challengeBeaten ? null : getChallengeScore();
+}
+
 export function createGameConfig(scenes: Phaser.Types.Scenes.SceneType[]): Phaser.Types.Core.GameConfig {
   return {
     type: Phaser.AUTO,
@@ -362,6 +359,9 @@ export function createGameConfig(scenes: Phaser.Types.Scenes.SceneType[]): Phase
     // Smooth, illustrated art: filtered textures, not nearest-neighbour pixels
     antialias: true,
     roundPixels: false,
+    // Two thumbs often overlap: with Phaser's default of one touch, a tap made while
+    // the other thumb is still down is never seen.
+    input: { activePointers: 3 },
     scale: {
       mode: Phaser.Scale.FIT,
       autoCenter: Phaser.Scale.CENTER_BOTH,

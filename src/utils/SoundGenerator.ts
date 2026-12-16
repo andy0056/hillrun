@@ -1,14 +1,34 @@
 import { storage } from './SafeStorage';
+import { createNatiMusic, NatiMusic } from './NatiMusic';
 
 const MUTE_KEY = 'hillrun-muted';
+
+// The tune is booked this far ahead of the audio clock, in steps of this length (seconds)
+const MUSIC_AHEAD = 0.35;
+const MUSIC_STEP = 0.25;
+
+// Little voices ("oye!", "hmm") are fun now and then and grating back to back
+const VOICE_GAP = 7;
+
+const AMBIENCE_LEVEL = 0.025;
+
+// Chimes are in D, the key of the music
+const D5 = 587.33, FS5 = 739.99, A5 = 880, D6 = 1174.66;
 
 class SoundGeneratorClass {
   private ctx: AudioContext | null = null;
   private _muted: boolean = false;
-  private musicInterval: number | null = null;
+  // Every effect goes through here, so several at once cannot crackle
+  private fx!: AudioNode;
+  private noiseBuffer!: AudioBuffer;
+  private lastVoiceAt: number = -Infinity;
+
+  private music: NatiMusic | null = null;
   private musicGain: GainNode | null = null;
-  private droneOsc: OscillatorNode | null = null;
-  private droneGain: GainNode | null = null;
+  private musicTimer: number | null = null;
+  // Picks the tune that opens a run, so one run after another does not start the same
+  private musicSeed: number = Math.floor(Math.random() * 1000);
+  private zone: number = 0;
 
   // Ambient soundscape state
   private ambienceGain: GainNode | null = null;
@@ -17,13 +37,16 @@ class SoundGeneratorClass {
   private ambienceNoises: AudioBufferSourceNode[] = [];
   private ambienceInterval: number | null = null;
   private currentAmbienceZone: number = -1;
-  private currentAmbiencePhase: string = '';
+  private night: boolean = false;
 
   private resumeListenersBound: boolean = false;
 
   /** Never throws. With no usable AudioContext, ctx stays null and every method below is a no-op. */
   init(): void {
-    if (!this.ctx) this.ctx = this.createContext();
+    if (!this.ctx) {
+      this.ctx = this.createContext();
+      if (this.ctx) this.setupEffects(this.ctx);
+    }
     if (this.ctx) this.bindResumeListeners();
     this._muted = storage.getItem(MUTE_KEY) === '1';
   }
@@ -43,6 +66,57 @@ class SoundGeneratorClass {
     }
   }
 
+  private setupEffects(ctx: AudioContext): void {
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -12;
+    limiter.knee.value = 6;
+    limiter.ratio.value = 12;
+    limiter.attack.value = 0.002;
+    limiter.release.value = 0.12;
+    // A compressor also turns everything up, by 0.6 of what it would take off the
+    // loudest possible sound. This takes that back, so quiet effects stay as they are.
+    const level = ctx.createGain();
+    level.gain.value = 0.5;
+    limiter.connect(level).connect(ctx.destination);
+    this.fx = limiter;
+
+    this.noiseBuffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const data = this.noiseBuffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  }
+
+  /** One short note. Starts and ends at silence, so it never clicks. */
+  private note(type: OscillatorType, from: number, to: number, level: number, start: number, length: number): void {
+    const osc = this.ctx!.createOscillator();
+    const gain = this.ctx!.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(from, start);
+    if (to !== from) osc.frequency.exponentialRampToValueAtTime(to, start + length);
+    gain.gain.setValueAtTime(0.001, start);
+    gain.gain.exponentialRampToValueAtTime(level, start + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + length);
+    osc.connect(gain).connect(this.fx);
+    osc.start(start);
+    osc.stop(start + length);
+  }
+
+  /** A burst of noise, from a different place in the noise each time */
+  private noise(start: number, length: number): AudioBufferSourceNode {
+    const noise = this.ctx!.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    noise.start(start, Math.random() * (2 - length), length);
+    return noise;
+  }
+
+  /** Whether a voice may be heard now. The important ones always are. */
+  private mayVoice(important: boolean = false): boolean {
+    if (this._muted || !this.ctx || this.ctx.state !== 'running') return false;
+    const now = this.ctx.currentTime;
+    if (!important && now - this.lastVoiceAt < VOICE_GAP) return false;
+    this.lastVoiceAt = now;
+    return true;
+  }
+
   /**
    * Browsers stop the context when the player leaves the tab (sharing to WhatsApp, a call) and
    * may only restart it inside a gesture, so try on return and again on every gesture after.
@@ -53,6 +127,8 @@ class SoundGeneratorClass {
     const resume = () => this.resume();
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') this.resume();
+      // Some phones would play on behind WhatsApp
+      else this.ctx?.suspend().catch(() => {});
     });
     // Capture phase, so a handler that calls stopPropagation() cannot hide the gesture from us.
     // touchend is in the list because on a phone the lifted finger, not the touch, unlocks audio.
@@ -86,76 +162,47 @@ class SoundGeneratorClass {
     }
   }
 
-  /** Jump: square wave sweep 300Hz → 600Hz, 120ms */
+  /** Jump: a soft rising "hup". The most frequent sound of a run, so it stays under the
+   *  music and is never pitched quite the same twice. */
   playJump(): void {
-    if (this._muted || !this.ctx) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'square';
-    osc.frequency.setValueAtTime(300, now);
-    osc.frequency.exponentialRampToValueAtTime(600, now + 0.12);
-    gain.gain.setValueAtTime(0.15, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-    osc.connect(gain).connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.12);
+    if (this._muted || !this.ctx || this.ctx.state !== 'running') return;
+    const pitch = 270 * (0.95 + Math.random() * 0.1);
+    this.note('sine', pitch, pitch * 1.6, 0.09, this.ctx.currentTime, 0.13);
+    this.note('triangle', pitch * 2, pitch * 3.2, 0.012, this.ctx.currentTime, 0.08);
+  }
+
+  /** Second jump in the air: the same, a step higher and lighter */
+  playDoubleJump(): void {
+    if (this._muted || !this.ctx || this.ctx.state !== 'running') return;
+    const pitch = 380 * (0.95 + Math.random() * 0.1);
+    this.note('sine', pitch, pitch * 1.6, 0.075, this.ctx.currentTime, 0.12);
+    this.note('triangle', pitch * 2, pitch * 3.2, 0.012, this.ctx.currentTime, 0.08);
   }
 
   /** Land: filtered white noise, 80ms */
   playLand(): void {
-    if (this._muted || !this.ctx) return;
+    if (this._muted || !this.ctx || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;
-    const bufferSize = Math.floor(this.ctx.sampleRate * 0.08);
-    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
-    const noise = this.ctx.createBufferSource();
-    noise.buffer = buffer;
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.value = 200;
     const gain = this.ctx.createGain();
     gain.gain.setValueAtTime(0.1, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
-    noise.connect(filter).connect(gain).connect(this.ctx.destination);
-    noise.start(now);
-    noise.stop(now + 0.08);
+    this.noise(now, 0.08).connect(filter).connect(gain).connect(this.fx);
   }
 
-  /** Apple collect: two ascending square tones (major 3rd), 140ms */
+  /** Apple collect: two soft bell notes, the second higher. They climb with the combo. */
   playCoin(pitchMultiplier: number = 1): void {
-    if (this._muted || !this.ctx) return;
+    if (this._muted || !this.ctx || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;
-    const baseFreq1 = 880 * pitchMultiplier;
-    const baseFreq2 = 1100 * pitchMultiplier;
-
-    const osc1 = this.ctx.createOscillator();
-    const gain1 = this.ctx.createGain();
-    osc1.type = 'square';
-    osc1.frequency.value = baseFreq1;
-    gain1.gain.setValueAtTime(0.12, now);
-    gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
-    osc1.connect(gain1).connect(this.ctx.destination);
-    osc1.start(now);
-    osc1.stop(now + 0.06);
-
-    const osc2 = this.ctx.createOscillator();
-    const gain2 = this.ctx.createGain();
-    osc2.type = 'square';
-    osc2.frequency.value = baseFreq2;
-    gain2.gain.setValueAtTime(0.12, now + 0.07);
-    gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-    osc2.connect(gain2).connect(this.ctx.destination);
-    osc2.start(now + 0.07);
-    osc2.stop(now + 0.14);
+    this.note('triangle', A5 * pitchMultiplier, A5 * pitchMultiplier, 0.06, now, 0.08);
+    this.note('triangle', D6 * pitchMultiplier, D6 * pitchMultiplier, 0.06, now + 0.06, 0.14);
   }
 
   /** Death: sawtooth sweep 400→100Hz + noise burst, 300ms */
   playDeath(): void {
-    if (this._muted || !this.ctx) return;
+    if (this._muted || !this.ctx || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;
 
     const osc = this.ctx.createOscillator();
@@ -165,48 +212,20 @@ class SoundGeneratorClass {
     osc.frequency.exponentialRampToValueAtTime(100, now + 0.3);
     oscGain.gain.setValueAtTime(0.15, now);
     oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
-    osc.connect(oscGain).connect(this.ctx.destination);
+    osc.connect(oscGain).connect(this.fx);
     osc.start(now);
     osc.stop(now + 0.3);
 
-    const bufferSize = Math.floor(this.ctx.sampleRate * 0.15);
-    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
-    const noise = this.ctx.createBufferSource();
-    noise.buffer = buffer;
+    const noise = this.noise(now, 0.15);
     const noiseGain = this.ctx.createGain();
     noiseGain.gain.setValueAtTime(0.08, now);
     noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-    noise.connect(noiseGain).connect(this.ctx.destination);
-    noise.start(now);
-    noise.stop(now + 0.15);
-  }
-
-  /** Speed milestone: 3-note ascending arpeggio C-E-G, triangle wave, 240ms */
-  playMilestone(): void {
-    if (this._muted || !this.ctx) return;
-    const now = this.ctx.currentTime;
-    const notes = [523, 659, 784];
-
-    notes.forEach((freq, i) => {
-      const osc = this.ctx!.createOscillator();
-      const gain = this.ctx!.createGain();
-      osc.type = 'triangle';
-      osc.frequency.value = freq;
-      const start = now + i * 0.08;
-      gain.gain.setValueAtTime(0.12, start);
-      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.08);
-      osc.connect(gain).connect(this.ctx!.destination);
-      osc.start(start);
-      osc.stop(start + 0.08);
-    });
+    noise.connect(noiseGain).connect(this.fx);
   }
 
   /** UI click: short sine pulse, 40ms */
   playClick(): void {
+    // Also while the sound is still starting: the first click is what starts it
     if (this._muted || !this.ctx) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
@@ -215,16 +234,16 @@ class SoundGeneratorClass {
     osc.frequency.value = 1000;
     gain.gain.setValueAtTime(0.1, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
-    osc.connect(gain).connect(this.ctx.destination);
+    osc.connect(gain).connect(this.fx);
     osc.start(now);
     osc.stop(now + 0.04);
   }
 
   /** Power-up collect: ascending major chord, 200ms */
   playPowerUp(): void {
-    if (this._muted || !this.ctx) return;
+    if (this._muted || !this.ctx || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;
-    const notes = [523, 659, 784, 1047];
+    const notes = [D5, FS5, A5, D6];
     notes.forEach((freq, i) => {
       const osc = this.ctx!.createOscillator();
       const gain = this.ctx!.createGain();
@@ -233,7 +252,7 @@ class SoundGeneratorClass {
       const start = now + i * 0.05;
       gain.gain.setValueAtTime(0.1, start);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.15);
-      osc.connect(gain).connect(this.ctx!.destination);
+      osc.connect(gain).connect(this.fx);
       osc.start(start);
       osc.stop(start + 0.15);
     });
@@ -241,7 +260,7 @@ class SoundGeneratorClass {
 
   /** Dhol beat: low thump for celebrations, 150ms */
   playDhol(): void {
-    if (this._muted || !this.ctx) return;
+    if (this._muted || !this.ctx || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -250,7 +269,7 @@ class SoundGeneratorClass {
     osc.frequency.exponentialRampToValueAtTime(50, now + 0.15);
     gain.gain.setValueAtTime(0.2, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-    osc.connect(gain).connect(this.ctx.destination);
+    osc.connect(gain).connect(this.fx);
     osc.start(now);
     osc.stop(now + 0.15);
     const osc2 = this.ctx.createOscillator();
@@ -259,14 +278,14 @@ class SoundGeneratorClass {
     osc2.frequency.value = 200;
     gain2.gain.setValueAtTime(0.1, now);
     gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
-    osc2.connect(gain2).connect(this.ctx.destination);
+    osc2.connect(gain2).connect(this.fx);
     osc2.start(now);
     osc2.stop(now + 0.05);
   }
 
   /** HRTC bus horn: two detuned sawtooth oscillators gliding 400→320Hz, 400ms */
   playBusHorn(): void {
-    if (this._muted || !this.ctx) return;
+    if (this._muted || !this.ctx || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;
     const osc1 = this.ctx.createOscillator();
     const gain1 = this.ctx.createGain();
@@ -275,7 +294,7 @@ class SoundGeneratorClass {
     osc1.frequency.exponentialRampToValueAtTime(320, now + 0.4);
     gain1.gain.setValueAtTime(0.12, now);
     gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
-    osc1.connect(gain1).connect(this.ctx.destination);
+    osc1.connect(gain1).connect(this.fx);
     osc1.start(now);
     osc1.stop(now + 0.4);
 
@@ -286,16 +305,16 @@ class SoundGeneratorClass {
     osc2.frequency.exponentialRampToValueAtTime(330, now + 0.4);
     gain2.gain.setValueAtTime(0.08, now);
     gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
-    osc2.connect(gain2).connect(this.ctx.destination);
+    osc2.connect(gain2).connect(this.fx);
     osc2.start(now);
     osc2.stop(now + 0.4);
   }
 
   /** Revive: ascending healing arpeggio, 300ms */
   playRevive(): void {
-    if (this._muted || !this.ctx) return;
+    if (this._muted || !this.ctx || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;
-    const notes = [523, 659, 784, 1047];
+    const notes = [D5, FS5, A5, D6];
     notes.forEach((freq, i) => {
       const osc = this.ctx!.createOscillator();
       const gain = this.ctx!.createGain();
@@ -304,7 +323,7 @@ class SoundGeneratorClass {
       const start = now + i * 0.07;
       gain.gain.setValueAtTime(0.12, start);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.15);
-      osc.connect(gain).connect(this.ctx!.destination);
+      osc.connect(gain).connect(this.fx);
       osc.start(start);
       osc.stop(start + 0.15);
     });
@@ -312,9 +331,9 @@ class SoundGeneratorClass {
 
   /** Golden Monal: triumphant fanfare, 400ms */
   playGoldenMonal(): void {
-    if (this._muted || !this.ctx) return;
+    if (this._muted || !this.ctx || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;
-    const notes = [523, 659, 784, 1047];
+    const notes = [D5, FS5, A5, D6];
     notes.forEach((freq, i) => {
       const osc = this.ctx!.createOscillator();
       const gain = this.ctx!.createGain();
@@ -323,7 +342,7 @@ class SoundGeneratorClass {
       const start = now + i * 0.1;
       gain.gain.setValueAtTime(0.15, start);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.2);
-      osc.connect(gain).connect(this.ctx!.destination);
+      osc.connect(gain).connect(this.fx);
       osc.start(start);
       osc.stop(start + 0.2);
     });
@@ -331,7 +350,7 @@ class SoundGeneratorClass {
 
   /** Hadimba Sprint: fast aggressive punch, 150ms */
   playSprint(): void {
-    if (this._muted || !this.ctx) return;
+    if (this._muted || !this.ctx || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -340,30 +359,23 @@ class SoundGeneratorClass {
     osc.frequency.exponentialRampToValueAtTime(800, now + 0.1);
     gain.gain.setValueAtTime(0.12, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-    osc.connect(gain).connect(this.ctx.destination);
+    osc.connect(gain).connect(this.fx);
     osc.start(now);
     osc.stop(now + 0.15);
   }
 
   /** Bijli Lightning: sharp crackle, 100ms */
   playLightning(): void {
-    if (this._muted || !this.ctx) return;
+    if (this._muted || !this.ctx || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;
-    const bufferSize = Math.floor(this.ctx.sampleRate * 0.1);
-    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
-    const noise = this.ctx.createBufferSource();
-    noise.buffer = buffer;
+    const noise = this.noise(now, 0.1);
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'highpass';
     filter.frequency.value = 3000;
     const gain = this.ctx.createGain();
     gain.gain.setValueAtTime(0.1, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
-    noise.connect(filter).connect(gain).connect(this.ctx.destination);
-    noise.start(now);
-    noise.stop(now + 0.1);
+    noise.connect(filter).connect(gain).connect(this.fx);
     // Sine blip
     const osc = this.ctx.createOscillator();
     const g2 = this.ctx.createGain();
@@ -371,16 +383,16 @@ class SoundGeneratorClass {
     osc.frequency.value = 2000;
     g2.gain.setValueAtTime(0.08, now);
     g2.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
-    osc.connect(g2).connect(this.ctx.destination);
+    osc.connect(g2).connect(this.fx);
     osc.start(now);
     osc.stop(now + 0.05);
   }
 
   /** Beas Healing: gentle descending chime, 250ms */
   playHealing(): void {
-    if (this._muted || !this.ctx) return;
+    if (this._muted || !this.ctx || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;
-    const notes = [1047, 784, 659, 523];
+    const notes = [D6, A5, FS5, D5];
     notes.forEach((freq, i) => {
       const osc = this.ctx!.createOscillator();
       const gain = this.ctx!.createGain();
@@ -389,7 +401,7 @@ class SoundGeneratorClass {
       const start = now + i * 0.06;
       gain.gain.setValueAtTime(0.1, start);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.12);
-      osc.connect(gain).connect(this.ctx!.destination);
+      osc.connect(gain).connect(this.fx);
       osc.start(start);
       osc.stop(start + 0.12);
     });
@@ -397,7 +409,7 @@ class SoundGeneratorClass {
 
   /** 500-point celebration: festive D major arpeggio + dhol hit */
   playCelebration(): void {
-    if (this._muted || !this.ctx) return;
+    if (this._muted || !this.ctx || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;
     const notes = [294, 370, 440, 587, 740];
     notes.forEach((freq, i) => {
@@ -408,7 +420,7 @@ class SoundGeneratorClass {
       const start = now + i * 0.06;
       gain.gain.setValueAtTime(0.15, start);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.12);
-      osc.connect(gain).connect(this.ctx!.destination);
+      osc.connect(gain).connect(this.fx);
       osc.start(start);
       osc.stop(start + 0.12);
     });
@@ -420,132 +432,82 @@ class SoundGeneratorClass {
     dholOsc.frequency.exponentialRampToValueAtTime(45, dholStart + 0.12);
     dholGain.gain.setValueAtTime(0.25, dholStart);
     dholGain.gain.exponentialRampToValueAtTime(0.001, dholStart + 0.12);
-    dholOsc.connect(dholGain).connect(this.ctx.destination);
+    dholOsc.connect(dholGain).connect(this.fx);
     dholOsc.start(dholStart);
     dholOsc.stop(dholStart + 0.12);
   }
 
-  /**
-   * Start background music: gentle Sirmouri folk melody
-   * - Pure sine wave melody (warm, not harsh)
-   * - D Mixolydian pentatonic scale
-   * - Soft rhythmic heartbeat pulse (not pounding dhol)
-   * - Quiet D3 drone for folk grounding
-   * - 8 notes × 0.5s = 4s per phrase, fixed tempo
-   */
+  /** Starts the run's music from the top, with a different tune from the last run's. */
   startMusic(): void {
     if (!this.ctx) return;
-    this.stopMusic();
+    this.endMusic(0.1);
+    const ctx = this.ctx;
 
-    // Master gain — quiet, truly background level
-    this.musicGain = this.ctx.createGain();
-    this.musicGain.gain.value = this._muted ? 0 : 0.04;
-    this.musicGain.connect(this.ctx.destination);
+    this.musicGain = ctx.createGain();
+    this.musicGain.gain.value = this._muted ? 0 : 1;
+    this.musicGain.connect(ctx.destination);
+    let music: NatiMusic;
+    try {
+      music = createNatiMusic(ctx, this.musicGain, this.musicSeed++);
+    } catch {
+      return; // A browser that cannot play it still gets the game
+    }
+    this.music = music;
+    music.setZone(this.zone);
+    this.setMusicIntensity(0);
 
-    // Soft D3 drone (147Hz) — gentle folk grounding
-    this.droneGain = this.ctx.createGain();
-    this.droneGain.gain.value = this._muted ? 0 : 0.015;
-    this.droneGain.connect(this.ctx.destination);
-
-    this.droneOsc = this.ctx.createOscillator();
-    this.droneOsc.type = 'sine';
-    this.droneOsc.frequency.value = 147; // D3
-    this.droneOsc.connect(this.droneGain);
-    this.droneOsc.start();
-
-    // D Mixolydian pentatonic: D4(294), E4(330), F#4(370), A4(440), C5(523)
-    // 8-note gentle arc — rises, lingers, settles back
-    const melody = [
-      294, 370, 440, 370,   // D - F# - A - F#  (gentle rise and back)
-      330, 294, 330, 370,   // E - D - E - F#    (settle and resolve)
-    ];
-    const noteLength = 0.5; // half-second notes — flowing, not choppy
-    const barLength = melody.length * noteLength; // 4.0s per phrase
-
-    // Audio-clock time of the last bar scheduled (-1 before the first).
-    let lastBarAt = -1;
-
-    const playBar = () => {
-      if (!this.ctx || !this.musicGain) return;
-      const now = this.ctx.currentTime;
-      // This interval keeps ticking while the context is stopped (tab in the background) and its
-      // clock stands still, so every bar scheduled then would play at once on resume. The first
-      // bar is exempt: it is what starts the music the moment a locked context wakes up.
-      if (lastBarAt >= 0 && (this.ctx.state !== 'running' || now === lastBarAt)) return;
-      lastBarAt = now;
-
-      // === MELODY — pure sine wave, warm and gentle ===
-      melody.forEach((freq, i) => {
-        const osc = this.ctx!.createOscillator();
-        const noteGain = this.ctx!.createGain();
-
-        osc.type = 'sine'; // warmest, purest tone
-        osc.frequency.value = freq;
-
-        const start = now + i * noteLength;
-
-        // Smooth legato envelope — sustain then gentle fade
-        noteGain.gain.setValueAtTime(0.001, start);
-        noteGain.gain.exponentialRampToValueAtTime(1.0, start + 0.04); // soft attack
-        noteGain.gain.setValueAtTime(0.8, start + noteLength * 0.7);  // sustain
-        noteGain.gain.exponentialRampToValueAtTime(0.001, start + noteLength * 0.98); // gentle release
-
-        osc.connect(noteGain).connect(this.musicGain!);
-        osc.start(start);
-        osc.stop(start + noteLength);
-      });
-
-      // === GENTLE PULSE — soft heartbeat on beats 1 & 5 ===
-      [0, 4].forEach(beat => {
-        const beatTime = now + beat * noteLength;
-        const osc = this.ctx!.createOscillator();
-        const g = this.ctx!.createGain();
-        osc.type = 'sine';
-        osc.frequency.value = 100;
-        g.gain.setValueAtTime(0.15, beatTime);
-        g.gain.exponentialRampToValueAtTime(0.001, beatTime + 0.08);
-        osc.connect(g).connect(this.musicGain!);
-        osc.start(beatTime);
-        osc.stop(beatTime + 0.08);
-      });
+    let bookedTo = 0;
+    const book = (): void => {
+      // While the context is stopped its clock stands still: nothing to book
+      if (ctx.state !== 'running' || this._muted) return;
+      // First note, or back after a pause: carry on from now instead of catching up
+      if (bookedTo < ctx.currentTime) bookedTo = ctx.currentTime + 0.05;
+      while (bookedTo < ctx.currentTime + MUSIC_AHEAD) {
+        music.schedule(bookedTo, bookedTo + MUSIC_STEP);
+        bookedTo += MUSIC_STEP;
+      }
     };
-
-    playBar();
-    this.musicInterval = window.setInterval(playBar, barLength * 1000);
+    book();
+    this.musicTimer = window.setInterval(book, 60);
   }
 
-  /** Stop background music + ambience */
+  /** 0 at the start of a run, 1 at top speed: the dance warms up with the runner. */
+  setMusicIntensity(x: number): void {
+    // Not from nothing: even the first bars have a beat to run to
+    this.music?.setIntensity(0.25 + 0.75 * x);
+  }
+
+  /** Fades out the music and the sounds of the valley */
   stopMusic(): void {
-    if (this.musicInterval !== null) {
-      clearInterval(this.musicInterval);
-      this.musicInterval = null;
-    }
-    if (this.musicGain) {
-      this.musicGain.gain.setValueAtTime(0, this.ctx?.currentTime || 0);
-      this.musicGain = null;
-    }
-    if (this.droneOsc) {
-      try { this.droneOsc.stop(); } catch (_e) { /* already stopped */ }
-      this.droneOsc = null;
-    }
-    if (this.droneGain) {
-      this.droneGain.gain.setValueAtTime(0, this.ctx?.currentTime || 0);
-      this.droneGain = null;
-    }
+    this.endMusic(0.4);
     this.stopAmbience();
+    this.night = false; // the next run starts in daylight
+  }
+
+  private endMusic(fade: number): void {
+    if (this.musicTimer !== null) clearInterval(this.musicTimer);
+    this.musicTimer = null;
+    this.music?.stop(fade);
+    this.music = null;
+    const gain = this.musicGain;
+    this.musicGain = null;
+    // Unplugged once silent: its echo would otherwise go on being worked out for ever
+    if (gain) window.setTimeout(() => gain.disconnect(), fade * 1000 + 200);
   }
 
   // ─── AMBIENT SOUNDSCAPES ───
 
   /** Start zone-specific ambient audio loop */
   startAmbience(zone: number): void {
+    this.zone = zone;
+    this.music?.setZone(zone);
     if (!this.ctx) return;
     if (zone === this.currentAmbienceZone) return;
     this.stopAmbience();
     this.currentAmbienceZone = zone;
 
     this.ambienceGain = this.ctx.createGain();
-    this.ambienceGain.gain.value = this._muted ? 0 : 0.025;
+    this.ambienceGain.gain.value = this._muted ? 0 : AMBIENCE_LEVEL;
     this.ambienceGain.connect(this.ctx.destination);
 
     switch (zone) {
@@ -553,17 +515,14 @@ class SoundGeneratorClass {
       case 1: this.startShimlaAmbience(); break;
       case 2: this.startSpitiAmbience(); break;
     }
+    if (this.night) this.startCrickets();
   }
 
   private startKulluAmbience(): void {
     if (!this.ctx || !this.ambienceGain) return;
     // Continuous filtered noise = rain sound
-    const bufSize = this.ctx.sampleRate * 2;
-    const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
     const noise = this.ctx.createBufferSource();
-    noise.buffer = buf;
+    noise.buffer = this.noiseBuffer;
     noise.loop = true;
     const bp = this.ctx.createBiquadFilter();
     bp.type = 'bandpass';
@@ -591,12 +550,8 @@ class SoundGeneratorClass {
   private startShimlaAmbience(): void {
     if (!this.ctx || !this.ambienceGain) return;
     // Wind through deodars — filtered noise
-    const bufSize = this.ctx.sampleRate * 2;
-    const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
     const noise = this.ctx.createBufferSource();
-    noise.buffer = buf;
+    noise.buffer = this.noiseBuffer;
     noise.loop = true;
     const bp = this.ctx.createBiquadFilter();
     bp.type = 'bandpass';
@@ -608,28 +563,13 @@ class SoundGeneratorClass {
     noise.start();
     this.ambienceNoises.push(noise);
     this.ambienceNodes.push(bp, ng);
-
-    // Distant foghorn — low sine drone
-    const horn = this.ctx.createOscillator();
-    const hg = this.ctx.createGain();
-    horn.type = 'sine';
-    horn.frequency.value = 80;
-    hg.gain.value = 0.15;
-    horn.connect(hg).connect(this.ambienceGain);
-    horn.start();
-    this.ambienceOscs.push(horn);
-    this.ambienceNodes.push(hg);
   }
 
   private startSpitiAmbience(): void {
     if (!this.ctx || !this.ambienceGain) return;
     // Thin mountain wind — high-pass noise
-    const bufSize = this.ctx.sampleRate * 2;
-    const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
     const noise = this.ctx.createBufferSource();
-    noise.buffer = buf;
+    noise.buffer = this.noiseBuffer;
     noise.loop = true;
     const hp = this.ctx.createBiquadFilter();
     hp.type = 'highpass';
@@ -649,7 +589,7 @@ class SoundGeneratorClass {
       const bell = this.ctx.createOscillator();
       const bg = this.ctx.createGain();
       bell.type = 'sine';
-      bell.frequency.value = 800 + Math.random() * 200;
+      bell.frequency.value = Math.random() < 0.5 ? A5 : D6; // in tune with the music
       bg.gain.setValueAtTime(0.001, now);
       bg.gain.exponentialRampToValueAtTime(0.3, now + 0.05);
       bg.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
@@ -659,59 +599,44 @@ class SoundGeneratorClass {
     }, 4000 + Math.random() * 3000);
   }
 
-  /** Update ambience for day phase (add crickets at night, warm pad at golden hour) */
+  /** Crickets come out at night, in every valley */
   updateAmbiencePhase(phase: 'day' | 'golden' | 'night'): void {
-    if (!this.ctx || !this.ambienceGain || phase === this.currentAmbiencePhase) return;
-    this.currentAmbiencePhase = phase;
+    const wasNight = this.night;
+    this.night = phase === 'night';
+    if (this.night && !wasNight) this.startCrickets();
+  }
 
-    if (phase === 'night') {
-      // Cricket chirps — fast modulated square wave
-      const cricket = this.ctx.createOscillator();
-      const cGain = this.ctx.createGain();
-      cricket.type = 'square';
-      cricket.frequency.value = 4000;
-      cGain.gain.value = 0.05;
-      // AM modulation for chirp pattern
-      const mod = this.ctx.createOscillator();
-      const modGain = this.ctx.createGain();
-      mod.type = 'square';
-      mod.frequency.value = 8;
-      modGain.gain.value = 0.05;
-      mod.connect(modGain).connect(cGain.gain);
-      cricket.connect(cGain).connect(this.ambienceGain);
-      cricket.start();
-      mod.start();
-      this.ambienceOscs.push(cricket, mod);
-      this.ambienceNodes.push(cGain, modGain);
-    } else if (phase === 'golden') {
-      // Warm sine pad — fifth interval
-      const pad1 = this.ctx.createOscillator();
-      const pad2 = this.ctx.createOscillator();
-      const pg = this.ctx.createGain();
-      pad1.type = 'sine';
-      pad1.frequency.value = 220;
-      pad2.type = 'sine';
-      pad2.frequency.value = 330;
-      pg.gain.value = 0.1;
-      pad1.connect(pg);
-      pad2.connect(pg);
-      pg.connect(this.ambienceGain);
-      pad1.start();
-      pad2.start();
-      this.ambienceOscs.push(pad1, pad2);
-      this.ambienceNodes.push(pg);
-    }
+  private startCrickets(): void {
+    if (!this.ctx || !this.ambienceGain) return;
+    const cricket = this.ctx.createOscillator();
+    const cGain = this.ctx.createGain();
+    cricket.type = 'sine';
+    cricket.frequency.value = 4000;
+    cGain.gain.value = 0.04;
+    // AM modulation for chirp pattern
+    const mod = this.ctx.createOscillator();
+    const modGain = this.ctx.createGain();
+    mod.type = 'square';
+    mod.frequency.value = 8;
+    modGain.gain.value = 0.04;
+    mod.connect(modGain).connect(cGain.gain);
+    cricket.connect(cGain).connect(this.ambienceGain);
+    cricket.start();
+    mod.start();
+    this.ambienceOscs.push(cricket, mod);
+    this.ambienceNodes.push(cGain, modGain);
   }
 
   /** Stop all ambient audio */
   stopAmbience(): void {
-    this.ambienceOscs.forEach(o => { try { o.stop(); } catch (_e) {} });
-    this.ambienceNoises.forEach(n => { try { n.stop(); } catch (_e) {} });
+    const gone = (this.ctx?.currentTime ?? 0) + 0.3;
+    this.ambienceOscs.forEach(o => { try { o.stop(gone); } catch (_e) {} });
+    this.ambienceNoises.forEach(n => { try { n.stop(gone); } catch (_e) {} });
     this.ambienceOscs = [];
     this.ambienceNoises = [];
     this.ambienceNodes = [];
     if (this.ambienceGain) {
-      this.ambienceGain.gain.setValueAtTime(0, this.ctx?.currentTime || 0);
+      this.ambienceGain.gain.setTargetAtTime(0, this.ctx?.currentTime ?? 0, 0.06);
       this.ambienceGain = null;
     }
     if (this.ambienceInterval !== null) {
@@ -719,14 +644,13 @@ class SoundGeneratorClass {
       this.ambienceInterval = null;
     }
     this.currentAmbienceZone = -1;
-    this.currentAmbiencePhase = '';
   }
 
   // ─── VOCAL SOUND EFFECTS (Formant Synthesis) ───
 
   /** Vocal cheer: short "oye!" exclamation for collectible pickups, 250ms */
   playVocalCheer(): void {
-    if (this._muted || !this.ctx) return;
+    if (!this.mayVoice() || !this.ctx) return;
     const now = this.ctx.currentTime;
     const d = 0.25;
     // Fundamental — chest warmth
@@ -737,7 +661,7 @@ class SoundGeneratorClass {
     f0.frequency.exponentialRampToValueAtTime(160, now + d); // rising pitch = excitement
     g0.gain.setValueAtTime(0.08, now);
     g0.gain.exponentialRampToValueAtTime(0.001, now + d);
-    f0.connect(g0).connect(this.ctx.destination);
+    f0.connect(g0).connect(this.fx);
     f0.start(now); f0.stop(now + d);
     // Formant 1 — "oh" vowel
     const f1 = this.ctx.createOscillator();
@@ -748,7 +672,7 @@ class SoundGeneratorClass {
     g1.gain.setValueAtTime(0.001, now);
     g1.gain.exponentialRampToValueAtTime(0.06, now + 0.03);
     g1.gain.exponentialRampToValueAtTime(0.001, now + d);
-    f1.connect(g1).connect(this.ctx.destination);
+    f1.connect(g1).connect(this.fx);
     f1.start(now); f1.stop(now + d);
     // Formant 2 — brightness
     const f2 = this.ctx.createOscillator();
@@ -758,13 +682,13 @@ class SoundGeneratorClass {
     g2.gain.setValueAtTime(0.001, now);
     g2.gain.exponentialRampToValueAtTime(0.03, now + 0.04);
     g2.gain.exponentialRampToValueAtTime(0.001, now + d);
-    f2.connect(g2).connect(this.ctx.destination);
+    f2.connect(g2).connect(this.fx);
     f2.start(now); f2.stop(now + d);
   }
 
   /** Vocal whoop: excited rising sound for combos & milestones, 300ms */
   playVocalWhoop(): void {
-    if (this._muted || !this.ctx) return;
+    if (!this.mayVoice() || !this.ctx) return;
     const now = this.ctx.currentTime;
     const d = 0.3;
     // Fundamental — strong rising sweep
@@ -776,7 +700,7 @@ class SoundGeneratorClass {
     g0.gain.setValueAtTime(0.1, now);
     g0.gain.setValueAtTime(0.08, now + d * 0.7);
     g0.gain.exponentialRampToValueAtTime(0.001, now + d);
-    f0.connect(g0).connect(this.ctx.destination);
+    f0.connect(g0).connect(this.fx);
     f0.start(now); f0.stop(now + d);
     // Formant 1 — open vowel sweep
     const f1 = this.ctx.createOscillator();
@@ -787,7 +711,7 @@ class SoundGeneratorClass {
     g1.gain.setValueAtTime(0.001, now);
     g1.gain.exponentialRampToValueAtTime(0.07, now + 0.04);
     g1.gain.exponentialRampToValueAtTime(0.001, now + d);
-    f1.connect(g1).connect(this.ctx.destination);
+    f1.connect(g1).connect(this.fx);
     f1.start(now); f1.stop(now + d);
     // Formant 2 — high energy
     const f2 = this.ctx.createOscillator();
@@ -798,22 +722,17 @@ class SoundGeneratorClass {
     g2.gain.setValueAtTime(0.001, now);
     g2.gain.exponentialRampToValueAtTime(0.04, now + 0.05);
     g2.gain.exponentialRampToValueAtTime(0.001, now + d);
-    f2.connect(g2).connect(this.ctx.destination);
+    f2.connect(g2).connect(this.fx);
     f2.start(now); f2.stop(now + d);
   }
 
   /** Vocal gasp: sharp inhale for near-miss dodges, 200ms */
   playVocalGasp(): void {
-    if (this._muted || !this.ctx) return;
+    if (!this.mayVoice() || !this.ctx) return;
     const now = this.ctx.currentTime;
     const d = 0.2;
     // Breathy noise — inhale character
-    const bufSize = Math.floor(this.ctx.sampleRate * d);
-    const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
-    const noise = this.ctx.createBufferSource();
-    noise.buffer = buf;
+    const noise = this.noise(now, d);
     const bp = this.ctx.createBiquadFilter();
     bp.type = 'bandpass';
     bp.frequency.value = 3500;
@@ -822,8 +741,7 @@ class SoundGeneratorClass {
     ng.gain.setValueAtTime(0.001, now);
     ng.gain.exponentialRampToValueAtTime(0.08, now + 0.02); // sharp attack
     ng.gain.exponentialRampToValueAtTime(0.001, now + d);
-    noise.connect(bp).connect(ng).connect(this.ctx.destination);
-    noise.start(now); noise.stop(now + d);
+    noise.connect(bp).connect(ng).connect(this.fx);
     // Subtle vocal cord hint
     const f0 = this.ctx.createOscillator();
     const g0 = this.ctx.createGain();
@@ -833,13 +751,13 @@ class SoundGeneratorClass {
     g0.gain.setValueAtTime(0.001, now);
     g0.gain.exponentialRampToValueAtTime(0.04, now + 0.02);
     g0.gain.exponentialRampToValueAtTime(0.001, now + d);
-    f0.connect(g0).connect(this.ctx.destination);
+    f0.connect(g0).connect(this.fx);
     f0.start(now); f0.stop(now + d);
   }
 
   /** Vocal grunt: low "ugh" for death/hits, 200ms */
   playVocalGrunt(): void {
-    if (this._muted || !this.ctx) return;
+    if (!this.mayVoice(true) || !this.ctx) return;
     const now = this.ctx.currentTime;
     const d = 0.2;
     // Guttural pitch drop
@@ -851,15 +769,10 @@ class SoundGeneratorClass {
     g0.gain.setValueAtTime(0.001, now);
     g0.gain.exponentialRampToValueAtTime(0.1, now + 0.02);
     g0.gain.exponentialRampToValueAtTime(0.001, now + d);
-    f0.connect(g0).connect(this.ctx.destination);
+    f0.connect(g0).connect(this.fx);
     f0.start(now); f0.stop(now + d);
     // Breath noise
-    const bufSize = Math.floor(this.ctx.sampleRate * d);
-    const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
-    const noise = this.ctx.createBufferSource();
-    noise.buffer = buf;
+    const noise = this.noise(now, d);
     const hp = this.ctx.createBiquadFilter();
     hp.type = 'highpass';
     hp.frequency.value = 2500;
@@ -867,13 +780,12 @@ class SoundGeneratorClass {
     ng.gain.setValueAtTime(0.001, now);
     ng.gain.exponentialRampToValueAtTime(0.05, now + 0.02);
     ng.gain.exponentialRampToValueAtTime(0.001, now + d);
-    noise.connect(hp).connect(ng).connect(this.ctx.destination);
-    noise.start(now); noise.stop(now + d);
+    noise.connect(hp).connect(ng).connect(this.fx);
   }
 
   /** Vocal triumph: two-syllable "woo-hoo!" for rare/special events, 400ms */
   playVocalTriumph(): void {
-    if (this._muted || !this.ctx) return;
+    if (!this.mayVoice(true) || !this.ctx) return;
     const now = this.ctx.currentTime;
     // Syllable 1: "woo" (0-150ms)
     const s1f0 = this.ctx.createOscillator();
@@ -884,7 +796,7 @@ class SoundGeneratorClass {
     s1g0.gain.setValueAtTime(0.001, now);
     s1g0.gain.exponentialRampToValueAtTime(0.09, now + 0.02);
     s1g0.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-    s1f0.connect(s1g0).connect(this.ctx.destination);
+    s1f0.connect(s1g0).connect(this.fx);
     s1f0.start(now); s1f0.stop(now + 0.14);
 
     const s1f1 = this.ctx.createOscillator();
@@ -894,7 +806,7 @@ class SoundGeneratorClass {
     s1g1.gain.setValueAtTime(0.001, now);
     s1g1.gain.exponentialRampToValueAtTime(0.05, now + 0.03);
     s1g1.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-    s1f1.connect(s1g1).connect(this.ctx.destination);
+    s1f1.connect(s1g1).connect(this.fx);
     s1f1.start(now); s1f1.stop(now + 0.14);
 
     // Syllable 2: "hoo!" (200-400ms) — higher, rising
@@ -907,7 +819,7 @@ class SoundGeneratorClass {
     s2g0.gain.setValueAtTime(0.001, s2Start);
     s2g0.gain.exponentialRampToValueAtTime(0.1, s2Start + 0.02);
     s2g0.gain.exponentialRampToValueAtTime(0.001, s2Start + 0.22);
-    s2f0.connect(s2g0).connect(this.ctx.destination);
+    s2f0.connect(s2g0).connect(this.fx);
     s2f0.start(s2Start); s2f0.stop(s2Start + 0.22);
 
     const s2f1 = this.ctx.createOscillator();
@@ -918,13 +830,13 @@ class SoundGeneratorClass {
     s2g1.gain.setValueAtTime(0.001, s2Start);
     s2g1.gain.exponentialRampToValueAtTime(0.06, s2Start + 0.03);
     s2g1.gain.exponentialRampToValueAtTime(0.001, s2Start + 0.22);
-    s2f1.connect(s2g1).connect(this.ctx.destination);
+    s2f1.connect(s2g1).connect(this.fx);
     s2f1.start(s2Start); s2f1.stop(s2Start + 0.22);
   }
 
   /** Vocal hmm: contemplative sound for power-up activation, 300ms */
   playVocalHmm(): void {
-    if (this._muted || !this.ctx) return;
+    if (!this.mayVoice() || !this.ctx) return;
     const now = this.ctx.currentTime;
     const d = 0.3;
     // Fundamental — steady hum
@@ -936,7 +848,7 @@ class SoundGeneratorClass {
     g0.gain.exponentialRampToValueAtTime(0.07, now + 0.04);
     g0.gain.setValueAtTime(0.06, now + d * 0.7);
     g0.gain.exponentialRampToValueAtTime(0.001, now + d);
-    f0.connect(g0).connect(this.ctx.destination);
+    f0.connect(g0).connect(this.fx);
     f0.start(now); f0.stop(now + d);
     // Nasal formant — "mm" → opening "oh"
     const f1 = this.ctx.createOscillator();
@@ -947,13 +859,13 @@ class SoundGeneratorClass {
     g1.gain.setValueAtTime(0.001, now);
     g1.gain.exponentialRampToValueAtTime(0.04, now + 0.05);
     g1.gain.exponentialRampToValueAtTime(0.001, now + d);
-    f1.connect(g1).connect(this.ctx.destination);
+    f1.connect(g1).connect(this.fx);
     f1.start(now); f1.stop(now + d);
   }
 
   /** Vocal start yell: energetic "ha!" for game start, 350ms */
   playVocalStartYell(): void {
-    if (this._muted || !this.ctx) return;
+    if (!this.mayVoice() || !this.ctx) return;
     const now = this.ctx.currentTime;
     const d = 0.35;
     // Fundamental — strong chest tone
@@ -965,7 +877,7 @@ class SoundGeneratorClass {
     g0.gain.exponentialRampToValueAtTime(0.1, now + 0.02); // explosive attack
     g0.gain.setValueAtTime(0.08, now + d * 0.5);
     g0.gain.exponentialRampToValueAtTime(0.001, now + d);
-    f0.connect(g0).connect(this.ctx.destination);
+    f0.connect(g0).connect(this.fx);
     f0.start(now); f0.stop(now + d);
     // Open "ah" formant
     const f1 = this.ctx.createOscillator();
@@ -976,7 +888,7 @@ class SoundGeneratorClass {
     g1.gain.exponentialRampToValueAtTime(0.06, now + 0.03);
     g1.gain.setValueAtTime(0.04, now + d * 0.5);
     g1.gain.exponentialRampToValueAtTime(0.001, now + d);
-    f1.connect(g1).connect(this.ctx.destination);
+    f1.connect(g1).connect(this.fx);
     f1.start(now); f1.stop(now + d);
     // Projection harmonic
     const f2 = this.ctx.createOscillator();
@@ -986,13 +898,13 @@ class SoundGeneratorClass {
     g2.gain.setValueAtTime(0.001, now);
     g2.gain.exponentialRampToValueAtTime(0.03, now + 0.03);
     g2.gain.exponentialRampToValueAtTime(0.001, now + d);
-    f2.connect(g2).connect(this.ctx.destination);
+    f2.connect(g2).connect(this.fx);
     f2.start(now); f2.stop(now + d);
   }
 
   /** Vocal sad sigh: deflated "aww" for game over, 350ms */
   playVocalSadSigh(): void {
-    if (this._muted || !this.ctx) return;
+    if (!this.mayVoice(true) || !this.ctx) return;
     const now = this.ctx.currentTime;
     const d = 0.35;
     // Fundamental — falling pitch = deflation
@@ -1004,7 +916,7 @@ class SoundGeneratorClass {
     g0.gain.setValueAtTime(0.001, now);
     g0.gain.exponentialRampToValueAtTime(0.07, now + 0.05); // soft attack
     g0.gain.exponentialRampToValueAtTime(0.001, now + d);
-    f0.connect(g0).connect(this.ctx.destination);
+    f0.connect(g0).connect(this.fx);
     f0.start(now); f0.stop(now + d);
     // Closing vowel — "aw" to "oh"
     const f1 = this.ctx.createOscillator();
@@ -1015,23 +927,16 @@ class SoundGeneratorClass {
     g1.gain.setValueAtTime(0.001, now);
     g1.gain.exponentialRampToValueAtTime(0.04, now + 0.05);
     g1.gain.exponentialRampToValueAtTime(0.001, now + d);
-    f1.connect(g1).connect(this.ctx.destination);
+    f1.connect(g1).connect(this.fx);
     f1.start(now); f1.stop(now + d);
   }
 
   /** Update music + ambience volume based on mute state */
   updateMusicVolume(): void {
-    if (this.ctx) {
-      if (this.musicGain) {
-        this.musicGain.gain.setValueAtTime(this._muted ? 0 : 0.04, this.ctx.currentTime);
-      }
-      if (this.droneGain) {
-        this.droneGain.gain.setValueAtTime(this._muted ? 0 : 0.015, this.ctx.currentTime);
-      }
-      if (this.ambienceGain) {
-        this.ambienceGain.gain.setValueAtTime(this._muted ? 0 : 0.025, this.ctx.currentTime);
-      }
-    }
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.musicGain?.gain.setValueAtTime(this._muted ? 0 : 1, now);
+    this.ambienceGain?.gain.setValueAtTime(this._muted ? 0 : AMBIENCE_LEVEL, now);
   }
 }
 

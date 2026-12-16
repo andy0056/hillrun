@@ -11,7 +11,7 @@ import { isFirstRun } from './TutorialScene';
 import { Haptic } from '../utils/HapticManager';
 import { getDailyChallenge, isDailyChallengeCompleted, getDailyStreak } from '../utils/DailyChallenge';
 import { canPromptInstall, promptInstall, onInstallAvailabilityChange } from '../utils/Install';
-import { logEvent, logEventOnce } from '../utils/Analytics';
+import { logEvent, logEventOnce, visitProps } from '../utils/Analytics';
 import { RunSpec, ENDLESS_RUN, getRastaLink, useUpRastaLink, getTodayBest, todayIstDay, formatMetres } from '../utils/Rasta';
 import { rastaName, rastaTitle } from '../sim/rastaDay';
 
@@ -62,7 +62,7 @@ export class MenuScene extends Phaser.Scene {
     const challenge = rastaLink ? null : getChallengeScore();
     const today = todayIstDay();
 
-    logEventOnce('menu_shown');
+    logEventOnce('menu_shown', visitProps(today, isFirstRun()));
     if (challenge !== null) logEventOnce('challenge_open');
     if (rastaLink) logEventOnce('rasta_open', { challenge: rastaLink.targetM !== null, today: rastaLink.istDay === today });
 
@@ -563,7 +563,7 @@ export class MenuScene extends Phaser.Scene {
       starting = true;
       // The link's road and distance live on in the run (and its retries), not in the menu
       if (rastaLink && run.mode === 'rasta') useUpRastaLink();
-      logEvent('play_tap', { first: isFirstRun(), mode: run.mode, via });
+      logEvent('play_tap', { first: isFirstRun(), via, mode: run.mode });
       SoundGenerator.resume();
       SoundGenerator.playClick();
       this.scene.start('GameScene', run);

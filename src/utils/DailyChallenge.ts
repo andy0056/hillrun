@@ -1,4 +1,4 @@
-import { COMBO_MAX_MULTIPLIER, MAX_SPEED } from '../config';
+import { COMBO_MAX_MULTIPLIER } from '../config';
 import { ScoreManager } from './ScoreManager';
 import { storage } from './SafeStorage';
 
@@ -22,7 +22,7 @@ const CHALLENGES: ChallengeDefinition[] = [
   { id: 4, devta: 'Manu Rishi', title: 'Feather finder', description: 'Collect 5 feathers', icon: '\u{1FAB6}', target: 5, checkType: 'feathers' },
   { id: 5, devta: 'Jamlu Devta', title: 'Spiti bound', description: 'Reach Spiti Valley', icon: '\u{1F319}', target: 2, checkType: 'zone' },
   { id: 6, devta: 'Sheshnag', title: 'Under the bells', description: 'Slide under 5 bells', icon: '\u{1F514}', target: 5, checkType: 'slides' },
-  { id: 7, devta: 'Parashar Rishi', title: 'Full speed', description: 'Reach max speed', icon: '\u23F1\uFE0F', target: MAX_SPEED, checkType: 'speed' },
+  { id: 7, devta: 'Parashar Rishi', title: 'Full speed', description: 'Reach speed 350', icon: '\u23F1\uFE0F', target: 350, checkType: 'speed' },
   { id: 8, devta: 'Bhima Kali', title: 'Dham feast', description: 'Collect 3 dham plates', icon: '\u{1F37D}\uFE0F', target: 3, checkType: 'dham' },
   { id: 9, devta: 'Shiva', title: 'Survivor', description: 'Revive & score 1000+', icon: '\u{1F64F}', target: 1000, checkType: 'reviveAndScore' },
   { id: 10, devta: 'Renuka Ji', title: 'Full basket', description: 'Finish with 30+ apples', icon: '\u{1F34E}', target: 30, checkType: 'endApples' },

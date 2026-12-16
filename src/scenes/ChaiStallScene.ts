@@ -17,6 +17,7 @@ import {
 } from '../config';
 import { ScoreManager } from '../utils/ScoreManager';
 import { SoundGenerator } from '../utils/SoundGenerator';
+import { prefersReducedMotion } from '../utils/ScreenWash';
 import { CostumeManager, COSTUMES } from '../utils/CostumeManager';
 import { hasStreakShield, grantStreakShield } from '../utils/DailyChallenge';
 import { Haptic } from '../utils/HapticManager';
@@ -210,7 +211,7 @@ export class ChaiStallScene extends Phaser.Scene {
       if (isOwned()) return;
       if (!attemptPurchase()) {
         SoundGenerator.playClick();
-        this.cameras.main.shake(150, 0.004 / RENDER_SCALE);
+        if (!prefersReducedMotion()) this.cameras.main.shake(150, 0.004 / RENDER_SCALE);
         return;
       }
       SoundGenerator.playPowerUp();

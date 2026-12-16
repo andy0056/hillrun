@@ -1,15 +1,158 @@
 import Phaser from 'phaser';
 import { RENDER_SCALE, GAME_WIDTH, GAME_HEIGHT, GROUND_Y, TEXT_RESOLUTION, ASSET_SCALE, FONT_DISPLAY } from '../config';
+import type { Obstacle } from '../objects/Obstacle';
 import { SoundGenerator } from './SoundGenerator';
+import { screenWash, prefersReducedMotion } from './ScreenWash';
+
+// ─── Messages ───
+// Only one thing to read is ever on screen. Announcements share one place near the top;
+// a more important one takes it over, a less important one is simply left out. Teaching
+// hints (GameScene) outrank them all, and speech bubbles only fill the quiet moments.
+
+export type AnnounceKind = 'cheer' | 'name' | 'valley' | 'record' | 'blessing';
+
+interface AnnounceStyle { rank: number; size: number; color: string; stroke: string; strokeWidth: number; holdMs: number }
+
+const ANNOUNCE: Record<AnnounceKind, AnnounceStyle> = {
+  cheer: { rank: 1, size: 22, color: '#FFFFFF', stroke: '#2B5EA7', strokeWidth: 4, holdMs: 800 },
+  name: { rank: 2, size: 22, color: '#FFFFFF', stroke: '#1B2A41', strokeWidth: 4, holdMs: 1000 },
+  // Entered once a run, so it waits for its turn where a power-up's name does not
+  valley: { rank: 3, size: 22, color: '#FFFFFF', stroke: '#1B2A41', strokeWidth: 4, holdMs: 1000 },
+  record: { rank: 3, size: 22, color: '#FFD700', stroke: '#6B1A1A', strokeWidth: 4, holdMs: 1200 },
+  blessing: { rank: 4, size: 15, color: '#333333', stroke: '#333333', strokeWidth: 0, holdMs: 2200 },
+};
+// Good news of this rank waits for its turn instead of being left out: long enough for
+// the longest message (the blessing, 2.7 s) and one more to go first
+const WAITS_FROM_RANK = 3;
+const WAIT_MS = 4500;
+// Taken off the screen sooner than this, it has not been read: it gets another turn
+const READ_MS = 700;
+
+// Above the highest point a double jump reaches (the runner's head at y 316), so
+// nothing to read ever covers the runner or the road
+const MESSAGE_Y = 232;
+const BUBBLE_Y = 296;
+const BUBBLE_SHOW_MS = 1700;
+const BUBBLE_GAP_MS = 2500;
+
+// Where the celebration dancers stand: the front of the picture, off the road
+const DANCERS_Y = 600;
+
+interface Message { text: string; kind: AnnounceKind; color?: string }
 
 export class EffectsManager {
   private scene: Phaser.Scene;
   private dustEmitter: Phaser.GameObjects.Particles.ParticleEmitter | null = null;
   private windStreakTimer: number = 0;
 
+  // Counts only while the run is moving (see updateMessages)
+  private messageClock = 0;
+  private hintUp = false;
+  private messagesClosed = false;
+  private showing: { message: Message; since: number; parts: Phaser.GameObjects.Components.Transform[] } | null = null;
+  // In the order they are to be shown
+  private waiting: Array<Message & { until: number }> = [];
+  private bubble: Phaser.GameObjects.GameObject[] | null = null;
+  private nextBubbleAt = 0;
+
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
     this.setupDustEmitter();
+  }
+
+  /** Every frame of a run. `hintUp`: a teaching hint is on screen. */
+  updateMessages(delta: number, hintUp: boolean): void {
+    this.messageClock += delta;
+    this.hintUp = hintUp;
+    if (hintUp) {
+      this.clearAnnouncement();
+      this.clearBubble();
+    }
+    if (!this.waiting.length) return;
+    this.waiting = this.waiting.filter(m => this.messageClock <= m.until);
+    if (hintUp || this.showing) return;
+    const next = this.waiting.shift();
+    if (next) this.showAnnouncement(next.text, next.kind, next.color);
+  }
+
+  announce(text: string, kind: AnnounceKind, color?: string): void {
+    if (this.messagesClosed) return;
+    const { rank } = ANNOUNCE[kind];
+    const cut = this.showing;
+    if (!this.hintUp && (!cut || rank > ANNOUNCE[cut.message.kind].rank)) {
+      this.showAnnouncement(text, kind, color);
+      if (cut && this.messageClock - cut.since < READ_MS) this.wait(cut.message);
+    } else {
+      this.wait({ text, kind, color });
+    }
+  }
+
+  private wait(message: Message): void {
+    const { rank } = ANNOUNCE[message.kind];
+    if (rank < WAITS_FROM_RANK) return;
+    this.waiting.push({ ...message, until: this.messageClock + WAIT_MS });
+    // sort() keeps messages of the same rank in the order they came
+    this.waiting.sort((a, b) => ANNOUNCE[b.kind].rank - ANNOUNCE[a.kind].rank);
+  }
+
+  private showAnnouncement(message: string, kind: AnnounceKind, color?: string): void {
+    this.clearAnnouncement();
+    this.clearBubble();
+    const style = ANNOUNCE[kind];
+    const text = this.scene.add.text(GAME_WIDTH / 2, MESSAGE_Y, message, {
+      fontSize: `${style.size}px`,
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
+      color: color ?? style.color,
+      stroke: style.stroke,
+      strokeThickness: style.strokeWidth,
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(0.5).setDepth(16);
+    const fit = Math.min(1, (GAME_WIDTH - 24) / text.width);
+    const parts: Array<Phaser.GameObjects.Text | Phaser.GameObjects.Rectangle> = [text];
+    if (kind === 'blessing') {
+      parts.push(this.scene.add.rectangle(GAME_WIDTH / 2, MESSAGE_Y, text.width + 28, 40, 0xFFD700, 0.92).setDepth(15));
+    }
+
+    const shown = { message: { text: message, kind, color }, since: this.messageClock, parts };
+    this.showing = shown;
+    parts.forEach(part => part.setAlpha(0).setScale(fit * 0.6));
+    this.scene.tweens.add({ targets: parts, alpha: 1, scale: fit, duration: 250, ease: 'Back.easeOut' });
+    this.scene.tweens.add({
+      targets: parts,
+      alpha: 0,
+      delay: 250 + style.holdMs,
+      duration: 250,
+      onComplete: () => { if (this.showing === shown) this.clearAnnouncement(); },
+    });
+  }
+
+  private clearAnnouncement(): void {
+    const parts = this.showing?.parts as Phaser.GameObjects.GameObject[] | undefined;
+    this.showing = null;
+    if (!parts) return;
+    this.scene.tweens.killTweensOf(parts);
+    parts.forEach(part => part.destroy());
+  }
+
+  private clearBubble(): void {
+    const parts = this.bubble;
+    this.bubble = null;
+    if (!parts) return;
+    this.scene.tweens.killTweensOf(parts);
+    parts.forEach(part => part.destroy());
+  }
+
+  /** The run is over: takes every message down and shows no more. */
+  closeMessages(): void {
+    this.messagesClosed = true;
+    this.clearMessages();
+  }
+
+  /** Takes every message down; the run goes on. */
+  clearMessages(): void {
+    this.waiting = [];
+    this.clearAnnouncement();
+    this.clearBubble();
   }
 
   private setupDustEmitter(): void {
@@ -76,90 +219,9 @@ export class EffectsManager {
     });
   }
 
-  showSpeedUp(): void {
-    const text = this.scene.add.text(
-      GAME_WIDTH / 2,
-      GAME_HEIGHT / 2 - 20,
-      'SPEED UP!',
-      {
-        fontSize: '22px',
-        fontFamily: FONT_DISPLAY, fontStyle: '900',
-        color: '#FF8C00',
-        stroke: '#000000',
-        strokeThickness: 3,
-        resolution: TEXT_RESOLUTION,
-      }
-    ).setOrigin(0.5).setDepth(15).setScale(0.5);
-
-    this.scene.tweens.add({
-      targets: text,
-      scaleX: 1.5,
-      scaleY: 1.5,
-      alpha: 0,
-      duration: 800,
-      ease: 'Power2',
-      onComplete: () => text.destroy(),
-    });
-
-    this.scene.cameras.main.flash(300, 255, 165, 0, false);
-  }
-
-  showZoneName(name: string): void {
-    const text = this.scene.add.text(
-      GAME_WIDTH / 2,
-      GAME_HEIGHT / 2 - 40,
-      name,
-      {
-        fontSize: '20px',
-        fontFamily: FONT_DISPLAY, fontStyle: '900',
-        color: '#FFFFFF',
-        stroke: '#2B5EA7',
-        strokeThickness: 4,
-        resolution: TEXT_RESOLUTION,
-      }
-    ).setOrigin(0.5).setDepth(15).setScale(0.3).setAlpha(0);
-
-    this.scene.tweens.add({
-      targets: text,
-      scaleX: 1.2,
-      scaleY: 1.2,
-      alpha: 1,
-      duration: 500,
-      ease: 'Back.easeOut',
-      yoyo: true,
-      hold: 1000,
-      onComplete: () => text.destroy(),
-    });
-  }
-
-  /** 500-point score celebration — gold flash, score text, sparkle ring, optional Nati dancers */
-  showScoreCelebration(score: number): void {
-    const cx = GAME_WIDTH / 2;
-    const cy = GAME_HEIGHT / 2;
-
-    // Large gold score text
-    const scoreText = this.scene.add.text(cx, cy, `${score}!`, {
-      fontSize: '32px',
-      fontFamily: FONT_DISPLAY, fontStyle: '900',
-      color: '#FFD700',
-      stroke: '#8B0000',
-      strokeThickness: 4,
-      resolution: TEXT_RESOLUTION,
-    }).setOrigin(0.5).setDepth(16).setScale(0.3).setAlpha(0);
-
-    this.scene.tweens.add({
-      targets: scoreText,
-      scaleX: 1.5,
-      scaleY: 1.5,
-      alpha: 1,
-      duration: 400,
-      ease: 'Back.easeOut',
-      yoyo: true,
-      hold: 600,
-      onComplete: () => scoreText.destroy(),
-    });
-
-    // Ring of sparkle particles expanding from center
+  /** A sparkle ring and a soft glow for every 500 points, with dancers at every 1000.
+   *  The words that go with it are an announcement. */
+  celebrateScore(score: number): void {
     const S = ASSET_SCALE;
     const sparkleEmitter = this.scene.add.particles(0, 0, 'particle-sparkle', {
       speed: { min: 60, max: 120 },
@@ -171,19 +233,18 @@ export class EffectsManager {
       emitting: false,
     });
     sparkleEmitter.setDepth(15);
-    sparkleEmitter.emitParticleAt(cx, cy, 16);
+    sparkleEmitter.emitParticleAt(GAME_WIDTH / 2, MESSAGE_Y, 16);
     this.scene.time.delayedCall(700, () => sparkleEmitter.destroy());
 
-    // Gold camera flash
-    this.scene.cameras.main.flash(400, 255, 215, 0, false);
+    screenWash(this.scene, 0xFFE08A, 'soft', 500);
 
-    // At 1000-point multiples: show Nati dancers (shorter celebration)
     if (score % 1000 === 0) {
       this.showNatiCelebration(1500);
     }
   }
 
-  /** Nati dance celebration — dancers bob at bottom of screen */
+  /** Nati dance celebration — dancers in the front of the picture, well below the road:
+   *  standing on it they look like something to jump over. */
   showNatiCelebration(duration: number = 2500): void {
     SoundGenerator.playDhol();
 
@@ -196,9 +257,9 @@ export class EffectsManager {
     for (let i = 0; i < count; i++) {
       const dancer = this.scene.add.sprite(
         startX + i * spacing,
-        GROUND_Y + 20,
+        DANCERS_Y + 10,
         'nati-dancer-0'
-      ).setDepth(6).setAlpha(0).setDisplaySize(16, 24);
+      ).setDepth(6).setAlpha(0).setDisplaySize(24, 36);
       dancers.push(dancer);
 
       if (!this.scene.anims.exists('nati-dance')) {
@@ -216,7 +277,7 @@ export class EffectsManager {
       this.scene.tweens.add({
         targets: dancer,
         alpha: 1,
-        y: GROUND_Y + 10,
+        y: DANCERS_Y,
         delay: i * 100,
         duration: 300,
         ease: 'Back.easeOut',
@@ -234,7 +295,7 @@ export class EffectsManager {
     });
   }
 
-  /** Golden Monal catch effect — large gold burst + floating text */
+  /** Golden Monal catch effect — large gold burst and its announcement */
   showGoldenMonalEffect(x: number, y: number): void {
     const S = ASSET_SCALE;
     // Large gold sparkle burst
@@ -251,54 +312,10 @@ export class EffectsManager {
     sparkleEmitter.emitParticleAt(x, y, 30);
     this.scene.time.delayedCall(900, () => sparkleEmitter.destroy());
 
-    // Large floating text
-    const text = this.scene.add.text(x, y, 'GOLDEN MONAL! +500', {
-      fontSize: '16px',
-      fontFamily: FONT_DISPLAY, fontStyle: '900',
-      color: '#FFD700',
-      stroke: '#8B0000',
-      strokeThickness: 3,
-      resolution: TEXT_RESOLUTION,
-    }).setOrigin(0.5).setDepth(16);
+    this.announce('GOLDEN MONAL! +500', 'record');
 
-    this.scene.tweens.add({
-      targets: text,
-      y: y - 50,
-      alpha: 0,
-      scaleX: 1.3,
-      scaleY: 1.3,
-      duration: 1200,
-      ease: 'Power2',
-      onComplete: () => text.destroy(),
-    });
-
-    // Gold camera flash
-    this.scene.cameras.main.flash(500, 255, 215, 0, false);
-  }
-
-  /** Power-up announcement text */
-  showPowerUpText(name: string, color: string): void {
-    const text = this.scene.add.text(
-      GAME_WIDTH / 2,
-      GAME_HEIGHT / 2 - 30,
-      name,
-      {
-        fontSize: '18px',
-        fontFamily: FONT_DISPLAY, fontStyle: '900',
-        color: color,
-        stroke: '#000000',
-        strokeThickness: 3,
-        resolution: TEXT_RESOLUTION,
-      }
-    ).setOrigin(0.5).setDepth(15);
-
-    this.scene.tweens.add({
-      targets: text,
-      alpha: 0,
-      y: GAME_HEIGHT / 2 - 50,
-      duration: 1000,
-      onComplete: () => text.destroy(),
-    });
+    // Gold glow
+    screenWash(this.scene, 0xFFE08A, 'soft', 550);
   }
 
   /** Lightning crackle effect at obstacle position */
@@ -318,7 +335,7 @@ export class EffectsManager {
     emitter.emitParticleAt(x, y, 8);
     this.scene.time.delayedCall(400, () => emitter.destroy());
 
-    this.scene.cameras.main.flash(100, 255, 255, 0, false);
+    screenWash(this.scene, 0xFFF3A0, 'faint', 250);
   }
 
   /** Badge unlock toast notification */
@@ -369,35 +386,6 @@ export class EffectsManager {
       duration: 500,
       ease: 'Power2',
       onComplete: () => puff.destroy(),
-    });
-  }
-
-  /** Milestone encouragement text — brief, center-screen, fades out */
-  showMilestoneText(message: string): void {
-    const text = this.scene.add.text(
-      GAME_WIDTH / 2,
-      GAME_HEIGHT / 2 - 60,
-      message,
-      {
-        fontSize: '18px',
-        fontFamily: FONT_DISPLAY, fontStyle: '900',
-        color: '#FFFFFF',
-        stroke: '#2B5EA7',
-        strokeThickness: 4,
-        resolution: TEXT_RESOLUTION,
-      }
-    ).setOrigin(0.5).setDepth(15).setScale(0.5).setAlpha(0);
-
-    this.scene.tweens.add({
-      targets: text,
-      scaleX: 1.2,
-      scaleY: 1.2,
-      alpha: 1,
-      duration: 400,
-      ease: 'Back.easeOut',
-      yoyo: true,
-      hold: 800,
-      onComplete: () => text.destroy(),
     });
   }
 
@@ -473,59 +461,79 @@ export class EffectsManager {
     }
   }
 
-  /** Speech bubble — small rounded box with text that floats up and fades */
-  showSpeechBubble(x: number, y: number, message: string, color: string = '#FFFFFF'): void {
+  /** A bubble may come up: nothing else to read, and the last one was a while ago */
+  get canShowBubble(): boolean {
+    return !this.messagesClosed && !this.hintUp && !this.showing && !this.waiting.length && !this.bubble
+      && this.messageClock >= this.nextBubbleAt;
+  }
+
+  /** Speech bubble above the runner, over the top of their highest jump. */
+  showSpeechBubble(runnerX: number, message: string, color: string = '#FFFFFF'): void {
+    this.clearBubble();
+    this.nextBubbleAt = this.messageClock + BUBBLE_SHOW_MS + BUBBLE_GAP_MS;
+
     // Text first to measure width
-    const text = this.scene.add.text(x, y, message, {
-      fontSize: '11px',
+    const text = this.scene.add.text(0, BUBBLE_Y, message, {
+      fontSize: '12px',
       fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: color,
       resolution: TEXT_RESOLUTION,
       padding: { x: 2, y: 1 },
-    }).setOrigin(0.5).setDepth(14).setAlpha(0);
+    }).setOrigin(0.5).setDepth(14);
 
-    // Rounded background bubble
-    const tw = text.width + 12;
+    const tw = text.width + 14;
     const th = text.height + 8;
-    const bg = this.scene.add.rectangle(x, y, tw, th, 0x000000, 0.65)
-      .setDepth(13).setAlpha(0);
+    // As near the runner as it can be with all of it on screen
+    const x = Math.max(runnerX + 20, 8 + tw / 2);
+    text.setX(x);
+    const bg = this.scene.add.graphics({ x, y: BUBBLE_Y }).setDepth(13);
+    bg.fillStyle(0x000000, 0.65);
+    bg.fillRoundedRect(-tw / 2, -th / 2, tw, th, 7);
+    // The tail points down at the runner
+    const tailX = Phaser.Math.Clamp(runnerX + 8 - x, -tw / 2 + 12, tw / 2 - 12);
+    bg.fillTriangle(tailX - 4, th / 2, tailX + 5, th / 2, tailX - 3, th / 2 + 7);
 
-    // Tiny tail triangle pointing down-left
-    const tail = this.scene.add.triangle(
-      x - tw / 4, y + th / 2,
-      0, 0, 8, 0, 4, 6,
-      0x000000, 0.65
-    ).setDepth(13).setAlpha(0);
-
-    // Pop in
+    const parts = [bg, text];
+    this.bubble = parts;
+    parts.forEach(part => part.setAlpha(0).setScale(0.6));
+    this.scene.tweens.add({ targets: parts, alpha: 1, scale: 1, duration: 200, ease: 'Back.easeOut' });
     this.scene.tweens.add({
-      targets: [bg, tail, text],
-      alpha: 1,
-      scaleX: { from: 0.5, to: 1 },
-      scaleY: { from: 0.5, to: 1 },
-      duration: 200,
-      ease: 'Back.easeOut',
-    });
-
-    // Float up and fade out
-    this.scene.tweens.add({
-      targets: [bg, tail, text],
-      y: y - 25,
+      targets: parts,
       alpha: 0,
-      delay: 1200,
-      duration: 500,
-      ease: 'Power2',
-      onComplete: () => {
-        bg.destroy();
-        tail.destroy();
-        text.destroy();
-      },
+      delay: BUBBLE_SHOW_MS - 300,
+      duration: 300,
+      onComplete: () => { if (this.bubble === parts) this.clearBubble(); },
     });
   }
 
-  /** Freeze-frame death caption — large text with dark bg at collision point */
-  showDeathCaption(x: number, y: number, caption: string): { bg: Phaser.GameObjects.Rectangle; text: Phaser.GameObjects.Text } {
-    const captionText = this.scene.add.text(x, y - 40, caption, {
+  /** The crash: a ring around what was hit, and in a few words what went wrong. */
+  showCrashMark(obstacle: Obstacle, label: string): void {
+    const radius = Math.max(24, Math.max(obstacle.displayWidth, obstacle.displayHeight) / 2 + 8);
+    const ring = this.scene.add.graphics({ x: obstacle.x, y: obstacle.y }).setDepth(21);
+    ring.lineStyle(5, 0x000000, 0.45);
+    ring.strokeCircle(0, 0, radius);
+    ring.lineStyle(3, 0xFFE14D, 1);
+    ring.strokeCircle(0, 0, radius);
+
+    const text = this.scene.add.text(0, obstacle.y + radius + 14, label, {
+      fontSize: '17px',
+      fontFamily: FONT_DISPLAY, fontStyle: '900',
+      color: '#FFE14D',
+      stroke: '#000000',
+      strokeThickness: 4,
+      resolution: TEXT_RESOLUTION,
+    }).setOrigin(0.5).setDepth(22);
+    text.setX(Math.max(obstacle.x, 10 + text.width / 2));
+
+    ring.setAlpha(0).setScale(1.8);
+    text.setAlpha(0);
+    this.scene.tweens.add({ targets: ring, alpha: 1, scale: 1, duration: 260, ease: 'Back.easeOut' });
+    this.scene.tweens.add({ targets: text, alpha: 1, delay: 160, duration: 160 });
+  }
+
+  /** Freeze-frame death caption: the joke about what was hit, on a dark strip */
+  showDeathCaption(x: number, y: number, caption: string): void {
+    const captionText = this.scene.add.text(x, y, caption, {
       fontSize: '14px',
       fontFamily: FONT_DISPLAY, fontStyle: '900',
       color: '#FFFFFF',
@@ -535,13 +543,9 @@ export class EffectsManager {
       align: 'center',
       wordWrap: { width: 200 },
     }).setOrigin(0.5).setDepth(25).setAlpha(0);
-
-    const tw = captionText.width + 20;
-    const th = captionText.height + 12;
-    const captionBg = this.scene.add.rectangle(x, y - 40, tw, th, 0x000000, 0.8)
+    const captionBg = this.scene.add.rectangle(x, y, captionText.width + 20, captionText.height + 12, 0x000000, 0.8)
       .setDepth(24).setAlpha(0);
 
-    // Dramatic pop-in
     this.scene.tweens.add({
       targets: [captionBg, captionText],
       alpha: 1,
@@ -550,8 +554,6 @@ export class EffectsManager {
       duration: 300,
       ease: 'Back.easeOut',
     });
-
-    return { bg: captionBg, text: captionText };
   }
 
   /** Large death explosion burst — bigger than regular debris */
@@ -573,45 +575,14 @@ export class EffectsManager {
     this.scene.time.delayedCall(900, () => emitter.destroy());
   }
 
-  /** Daily challenge completion toast */
+  /** Daily challenge done */
   showChallengeComplete(devta: string): void {
-    const cx = GAME_WIDTH / 2;
-    const cy = GAME_HEIGHT / 2 - 80;
-
-    const bg = this.scene.add.rectangle(cx, cy, 260, 40, 0xFFD700, 0.9).setDepth(22);
-    const text = this.scene.add.text(cx, cy, `\u{1F64F} ${devta}'s Blessing! \u2728`, {
-      fontSize: '14px',
-      fontFamily: FONT_DISPLAY, fontStyle: '900',
-      color: '#333333',
-      resolution: TEXT_RESOLUTION,
-    }).setOrigin(0.5).setDepth(23);
-
-    // Golden burst
-    this.scene.cameras.main.flash(400, 255, 215, 0, false);
-
-    // Scale pulse
-    this.scene.tweens.add({
-      targets: [bg, text],
-      scaleX: 1.1,
-      scaleY: 1.1,
-      duration: 300,
-      yoyo: true,
-      repeat: 2,
-      ease: 'Sine.easeInOut',
-    });
-
-    // Fade away
-    this.scene.time.delayedCall(3000, () => {
-      this.scene.tweens.add({
-        targets: [bg, text],
-        alpha: 0,
-        duration: 400,
-        onComplete: () => { bg.destroy(); text.destroy(); },
-      });
-    });
+    this.announce(`\u{1F64F} ${devta}'s Blessing! \u2728`, 'blessing');
+    screenWash(this.scene, 0xFFE08A, 'soft', 500);
   }
 
   shakeScreen(): void {
+    if (prefersReducedMotion()) return;
     // Phaser scales shake by camera size and zoom, both RENDER_SCALE times larger now
     this.scene.cameras.main.shake(200, 0.01 / RENDER_SCALE);
   }
@@ -627,7 +598,7 @@ export class EffectsManager {
     const dancersY = layout?.dancersY ?? GROUND_Y + 8;
     const bannerY = layout?.bannerY ?? GAME_HEIGHT / 2 - 60;
     this.shakeScreen();
-    this.scene.cameras.main.flash(500, 255, 215, 0, false);
+    screenWash(this.scene, 0xFFE08A, 'medium', 700);
 
     const dholTimer = this.scene.time.addEvent({
       delay: 300,

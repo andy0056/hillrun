@@ -8,6 +8,7 @@ body {
   background: #1a1a2e;
   overflow: hidden;
   touch-action: none;
+  overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
   -webkit-user-select: none;
   user-select: none;
@@ -16,6 +17,7 @@ body {
 #game-container {
   width: 100vw;
   height: 100vh;
+  height: 100dvh; /* without the part behind the phone browser's own bars */
   /* Safe area for notched phones (iPhone X+) */
   padding-top: env(safe-area-inset-top);
   padding-bottom: env(safe-area-inset-bottom);
